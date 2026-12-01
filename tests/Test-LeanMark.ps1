@@ -205,6 +205,20 @@ function Test-StaticInvariants {
     Assert-Match $app '(?s)bool LeanMarkApp::WriteUpdateValue\(\s*const wchar_t\* name, DWORD type, const void\* data, DWORD bytes\) \{\s*if \(!leanmark::update::CheckAvailable\(installSource_\)\)' 'A Store install must not save update values.'
     Assert-Match $main 'rfind\(L"--update-check-", 0\) == 0\) \{\s*update\.testHook = true;' 'Every --update-check-* argument must put the launch in test mode.'
     Assert-Match $app '(?s)void LeanMarkApp::MaybeCheckForUpdate\(\) \{\s*if \([^{]*!firstPageShown_' 'No check may start before the first page is shown, even when the box is ticked earlier.'
+    # winhttp.dll is delay-loaded by name: the request loads it from System32
+    # and looks up every WinHTTP function it calls before the first call, so
+    # a copy beside the executable is never loaded and a missing module or
+    # function means no answer rather than an exception on the worker thread.
+    $request = [regex]::Match($app, '(?s)std::optional<std::string> RequestLatestRelease\(.*?\r?\n\}').Value
+    $guard = $request.IndexOf('if (!WinHttpAvailable())')
+    $firstCall = $request.IndexOf('WinHttpOpen(')
+    Assert-True ($guard -ge 0 -and $firstCall -gt $guard) 'The request must check WinHttpAvailable() before its first WinHTTP call.'
+    $loader = [regex]::Match($app, '(?s)bool WinHttpAvailable\(\) \{.*?\r?\n\}').Value
+    Assert-Match $loader 'LoadLibraryExW\(L"winhttp\.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32\)' 'winhttp.dll must be loaded from System32 only.'
+    Assert-Match $loader 'GetProcAddress\(' 'The WinHTTP functions must be looked up before the first call.'
+    foreach ($called in @([regex]::Matches($app, '\b(WinHttp[A-Za-z]+)\(') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -ne 'WinHttpAvailable' } | Sort-Object -Unique)) {
+        Assert-True ($app.Contains('"' + $called + '"')) "$called must be looked up with GetProcAddress before the first WinHTTP call."
+    }
     Assert-Match $app '(?s)void LeanMarkApp::SetUpdateCheck\(bool enabled\) \{.{0,700}?if \(!SaveUpdateCheck\(\)\) \{.{0,200}?ReadUpdateValues\(false\);.{0,300}?PostJson\(' 'When the choice cannot be saved, the stored choice must be read back and sent to the page.'
     Write-TestPass 'optional update check: delay-loaded WinHTTP, one bounded request, test mode, no Store check'
 
