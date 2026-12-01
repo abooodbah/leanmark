@@ -27,9 +27,10 @@ places where LeanMark differs are listed at the end.
 - A copy installed by winget, Scoop or Chocolatey shows the command that
   updates it instead of the button, when the host can tell the source for
   certain (see below), as "To update, run:" and the command, with the note
-  "The new version can take a few days to reach the package manager." under
-  it: the notice follows GitHub, and a package manager can get a release
-  some days later. Otherwise it shows the button.
+  "The package manager may not have the new version yet." under it: the
+  notice follows GitHub, and a package manager can get a release later
+  (Chocolatey only once its moderators approve it). Otherwise it shows the
+  button.
 - Dismissing hides that version for good; a later version shows again. On
   Linux and macOS, where each document has its own window, dismissing in one
   window hides the line in every window.
@@ -70,7 +71,12 @@ LeanDoc's wording (`assets/reader.js`, checked by
   (the choice when the box is ticked or unticked, the time when a check
   starts, the version when it is dismissed), and the general settings save
   never writes them, so a process cannot put back a value another process
-  changed.
+  changed. A store that is gone or cannot be read reads as off (on Linux
+  too, as a missing value does on Windows), even in a process that read
+  "on" at start-up.
+- When the choice cannot be saved, the host reads the stored choice back
+  and the box shows it, so the box always shows what the next launch will
+  do.
 - Never in a smoke test (`--smoke-test` on Linux and macOS), and never in a
   Store install.
 - Never in test mode (below) unless `--update-check-url` points the launch
@@ -151,6 +157,9 @@ All three:
 - read only a 200 answer, and stop reading once it passes 1 MiB
   (`update::kMaximumResponseBytes`), dropping it; `update::NewerRelease`
   drops an answer over the limit too.
+
+Windows uses the system's proxy settings; where a PAC or WPAD proxy setup is
+in use, Windows may fetch the proxy script for that request.
 
 ## Reading the answer
 
