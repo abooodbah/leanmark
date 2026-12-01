@@ -418,7 +418,7 @@ flowchart LR
           </div>
           <div class="faq-item">
             <h3>Does it work offline?</h3>
-            <p>Yes. Everything renders on your computer with bundled libraries and fonts. Remote images are not loaded, and LeanMark's own code makes no network requests. On Windows, the WebView2 runtime that draws the page can contact Microsoft on its own.</p>
+            <p>Yes. Everything renders on your computer with bundled libraries and fonts. Remote images are not loaded, and LeanMark's own code makes no network request unless you turn on the update check in Settings; then it asks GitHub once a day at most for the number of the latest release and sends nothing about you or your documents. The Microsoft Store edition has no update check. On Windows, the WebView2 runtime that draws the page can contact Microsoft on its own.</p>
           </div>
           <div class="faq-item">
             <h3>Can I edit Markdown?</h3>
@@ -510,6 +510,16 @@ flowchart LR
         </div>
         <div class="policy-details">
           <h3>Network use</h3>
+          <p>
+            LeanMark's own code makes no network request unless you turn on the
+            update check in Settings, which is off by default. When it is on,
+            LeanMark sends one request a day at most to GitHub
+            (<code>api.github.com</code>) for the number of its latest release,
+            with a fixed User-Agent and no cookie, identifier, or document
+            data; GitHub receives it, and with it your IP address, under
+            GitHub's own privacy terms. The Microsoft Store edition has no
+            update check.
+          </p>
           <p>
             On Windows, LeanMark displays documents through Microsoft's Edge
             WebView2 runtime, which is not part of LeanMark. That runtime can

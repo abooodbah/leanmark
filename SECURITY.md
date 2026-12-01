@@ -5,6 +5,17 @@ welcome for the native hosts, Markdown rendering, local-resource handling,
 WebView2/WebKit boundaries, installer behavior, packages, and bundled
 dependencies.
 
+## Network use
+
+The only request LeanMark's own code makes is the update check, and only when
+the user has turned it on in Settings: at most one HTTPS `GET` a day to
+`api.github.com` for the latest release, made by the native host with a fixed
+User-Agent, no cookie, and no redirect, and never by the reader page, whose
+Content Security Policy allows no connection. The answer is read as data: only
+a version of three numbers is used, and the release page that opens is built
+from those numbers. Nothing is downloaded or installed. The Microsoft Store
+edition has no update check. See [docs/update-check.md](docs/update-check.md).
+
 ## Supported versions
 
 Security fixes target the latest published release and the current `main`

@@ -336,7 +336,9 @@ browser-free renderer, or a claim to the lowest possible RAM use.
   and Full (the window less its margins). Ctrl+Shift+L steps through them, and
   LeanMark remembers the choice.
 - A settings button in the toolbar opens a panel beside the document to change
-  the theme, text width, and zoom. It also lists every keyboard shortcut.
+  the theme, text width, and zoom. It also lists every keyboard shortcut,
+  names LeanMark's version, and holds the update check, which is off unless
+  you turn it on ([Privacy and security](#privacy-and-security)).
   Ctrl+/ or F1 opens it, and Escape closes it.
 - An expand button in the bottom-right corner of every Mermaid diagram and
   standalone image. It opens the figure full-window, fitted to the window,
@@ -380,7 +382,10 @@ LeanMark saves the theme, zoom, and text width per user: on Windows under
 on Linux in `~/.config/leanmark/settings.ini` (`[Reader]` `Theme`, `Zoom`,
 `Width`), and on macOS in the app's defaults (`LeanMarkTheme`, `LeanMarkZoom`,
 `LeanMarkTextWidth`). Settings saved by 0.5.0 have no width and open in
-Narrow.
+Narrow. The update check's choice, the time of its last check, and a version
+you dismissed are saved beside them (`UpdateCheck`, `UpdateCheckLast`,
+`UpdateDismissed`; `[Updates]` `Check`, `LastCheck`, `Dismissed`;
+`LeanMarkUpdateCheck`, `LeanMarkUpdateCheckLast`, `LeanMarkUpdateDismissed`).
 
 In the figure viewer, opened with a figure's expand button:
 
@@ -492,9 +497,18 @@ Markdown is treated as untrusted input:
 - WebKit hosts use nonpersistent browser data stores; all rendering libraries
   and fonts are bundled locally.
 
-LeanMark's own code makes no network requests. On Windows, however, the page is
-drawn by Microsoft's WebView2 runtime, which can contact Microsoft services on
-its own. On one Windows 11 PC with a work account added to Windows, the runtime
+LeanMark's own code makes no network request unless you turn on the update
+check in Settings. It is off by default. When it is on, LeanMark asks GitHub
+at most once a day for the number of its latest release, after the first page
+is shown, with a fixed User-Agent and no cookie; nothing about you or your
+documents is sent, and nothing is downloaded. If a newer version exists, a
+line under the toolbar says so and offers its release page, or, for a winget,
+Scoop, or Chocolatey install, shows the command that updates it.
+[docs/update-check.md](docs/update-check.md) gives the details. The Microsoft
+Store edition has no update check: the Store updates it.
+
+On Windows, the page is drawn by Microsoft's WebView2 runtime, which can
+contact Microsoft services on its own. On one Windows 11 PC with a work account added to Windows, the runtime
 held two connections to Microsoft 365 (`substrate.office.com`, port 443) while
 LeanMark 0.3.0 was open. Chromium's network log from that launch recorded no
 request other than LeanMark's local reader page and Windows proxy
@@ -512,6 +526,14 @@ Private vulnerability reports follow
 ## Privacy policy
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
+LeanMark's own code makes no network request unless you turn on the update
+check in Settings, which is off by default. When it is on, LeanMark sends one
+request a day at most to GitHub (`api.github.com`) for the number of its
+latest release. The request carries a fixed User-Agent and no cookie,
+identifier, or document data; GitHub receives it, and with it your IP
+address, under GitHub's own privacy terms. The Microsoft Store edition has no
+update check.
 
 LeanMark opens an external link only when you click it, and then hands it to
 the operating system. On Windows, LeanMark displays documents through

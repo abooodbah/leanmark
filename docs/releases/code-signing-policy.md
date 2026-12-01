@@ -6,6 +6,10 @@
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
+LeanMark's own code makes no network request unless the user turns on the
+update check in Settings (off by default; at most one request a day to GitHub
+for the latest release number; none in the Microsoft Store edition).
+
 On Windows, LeanMark displays documents through Microsoft's Edge WebView2
 runtime, which is not part of LeanMark. That runtime can contact Microsoft
 services on its own, as the

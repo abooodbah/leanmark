@@ -22,7 +22,7 @@ LeanMark is a viewer for Markdown files, including the .md files that AI tools a
 
 The page reloads when the file changes on disk and keeps your place, so you can watch a file update as it is written. Raw HTML is off and remote content is blocked, so a file cannot run its own scripts or load anything from the internet.
 
-It renders GitHub-flavored Markdown, including tables, task lists, local images, and Mermaid diagrams. Everything is drawn on your PC, and LeanMark's own code makes no network requests. Links leave the app only when you click them, and then open in your browser.
+It renders GitHub-flavored Markdown, including tables, task lists, local images, and Mermaid diagrams. Everything is drawn on your PC, and this edition's own code makes no network requests: the Store keeps LeanMark up to date, so it has no update check of its own. Links leave the app only when you click them, and then open in your browser.
 
 Every file you open joins one window as a tab. An outline of the headings, find, print, zoom, and light and dark themes are built in. Each Mermaid diagram and image has an expand button that opens it full-window with its own zoom and panning.
 
