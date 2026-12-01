@@ -178,7 +178,9 @@ inline bool CheckAvailable(InstallSource source) {
 }
 
 // The command that updates a package manager install, shown instead of the
-// release page button. Empty when the source is not known for certain.
+// release page button. Empty when the source is not known for certain. A
+// global Scoop install needs --global (scoop update's own help:
+// "-g, --global  Update a globally installed app").
 inline const char* UpgradeCommand(InstallSource source) {
     switch (source) {
         case InstallSource::Winget:
@@ -186,7 +188,7 @@ inline const char* UpgradeCommand(InstallSource source) {
         case InstallSource::Scoop:
             return "scoop update leanmark";
         case InstallSource::ScoopGlobal:
-            return "scoop update leanmark -g";
+            return "scoop update leanmark --global";
         case InstallSource::Chocolatey:
             return "choco upgrade leanmark -y";
         default:
@@ -271,7 +273,7 @@ inline InstallSource ClassifyWindowsInstall(const WindowsInstall& install) {
             return InstallSource::Chocolatey;
         }
     }
-    // A global Scoop install is updated with -g.
+    // A global Scoop install is updated with --global.
     if (install.scoopManifestFile && UnderScoopApp(install.executable, install.scoopRoot)) {
         return InstallSource::Scoop;
     }

@@ -90,7 +90,7 @@
             <path d="M8 3v7M5 7l3 3 3-3M3.5 13h9" />
           </svg>
           <p id="updateText" class="update-text"></p>
-          <p id="updateCommand" class="update-command" hidden><span data-i18n="update.commandLabel">When your package manager has this version, run:</span> <code id="updateCommandText"></code></p>
+          <p id="updateCommand" class="update-command" hidden><span data-i18n="update.commandLabel">To update, run:</span> <code id="updateCommandText"></code> <span id="updateCommandNote" class="update-command-note" data-i18n="update.commandNote">The new version can take a few days to reach the package manager.</span></p>
           <div class="update-actions">
             <button id="updateOpen" class="button button-ghost update-open" type="button" data-i18n="update.open">Open the release page</button>
             <button
@@ -288,7 +288,7 @@
       <fieldset id="settingsUpdates" class="settings-group" hidden>
         <legend data-i18n="settings.updates">Updates</legend>
         <label class="settings-choice"><input id="settingsUpdateCheck" type="checkbox" aria-describedby="settingsUpdateNote" /><span data-i18n="settings.updateCheck">Check for a new version once a day</span></label>
-        <p id="settingsUpdateNote" class="settings-note" data-i18n="settings.updateNote">LeanMark asks GitHub for the number of its latest release. GitHub sees your IP address; nothing else is sent. Off unless you turn it on.</p>
+        <p id="settingsUpdateNote" class="settings-note" data-i18n="settings.updateNote">LeanMark asks GitHub (api.github.com) for the number of its latest release. GitHub sees your IP address. Off unless you turn it on.</p>
       </fieldset>
 
       <h3 class="settings-label" data-i18n="settings.shortcuts">Keyboard shortcuts</h3>

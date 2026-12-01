@@ -509,6 +509,12 @@ button {
   user-select: all;
 }
 
+/* Under the command: a package manager can lag behind GitHub. */
+.update-command-note {
+  display: block;
+  color: var(--text-secondary);
+}
+
 .update-actions {
   display: flex;
   margin-left: auto;
