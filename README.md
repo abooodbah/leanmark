@@ -527,14 +527,6 @@ Private vulnerability reports follow
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
-LeanMark's own code makes no network request unless you turn on the update
-check in Settings, which is off by default. When it is on, LeanMark sends one
-request a day at most to GitHub (`api.github.com`) for the number of its
-latest release. The request carries a fixed User-Agent and no cookie,
-identifier, or document data; GitHub receives it, and with it your IP
-address, under GitHub's own privacy terms. The Microsoft Store edition has no
-update check.
-
 LeanMark opens an external link only when you click it, and then hands it to
 the operating system. On Windows, LeanMark displays documents through
 Microsoft's Edge WebView2 runtime, which Microsoft installs and updates and
