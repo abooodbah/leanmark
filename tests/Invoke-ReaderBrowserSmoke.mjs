@@ -645,7 +645,7 @@ async function checkUpdateCheck(client, origin) {
     command.label === "更新するには、次を実行します:" && command.bar === "新しいバージョン" &&
     command.dismiss === "閉じる", "the line is in Japanese " + JSON.stringify(command));
   check(command.noteShown &&
-    command.note === "新しいバージョンがパッケージ マネージャーに届くまで数日かかることがあります。",
+    command.note === "パッケージ マネージャーにはまだ新しいバージョンがない場合があります。",
     "the command says the package manager can lag behind GitHub");
   await openSettings();
   await clickSelector(client, '#settingsPanel input[name="settings-language"][value="zh-CN"]');

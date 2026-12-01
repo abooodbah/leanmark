@@ -204,6 +204,8 @@ function Test-StaticInvariants {
     Assert-Match $app '(?s)if \(leanmark::update::CheckAvailable\(installSource_\)\) \{\s*host \+= ",\\"updateCheck' 'A Store install must not be offered the update check.'
     Assert-Match $app '(?s)bool LeanMarkApp::WriteUpdateValue\(\s*const wchar_t\* name, DWORD type, const void\* data, DWORD bytes\) \{\s*if \(!leanmark::update::CheckAvailable\(installSource_\)\)' 'A Store install must not save update values.'
     Assert-Match $main 'rfind\(L"--update-check-", 0\) == 0\) \{\s*update\.testHook = true;' 'Every --update-check-* argument must put the launch in test mode.'
+    Assert-Match $app '(?s)void LeanMarkApp::MaybeCheckForUpdate\(\) \{\s*if \([^{]*!firstPageShown_' 'No check may start before the first page is shown, even when the box is ticked earlier.'
+    Assert-Match $app '(?s)void LeanMarkApp::SetUpdateCheck\(bool enabled\) \{.{0,700}?if \(!SaveUpdateCheck\(\)\) \{.{0,200}?ReadUpdateValues\(false\);.{0,300}?PostJson\(' 'When the choice cannot be saved, the stored choice must be read back and sent to the page.'
     Write-TestPass 'optional update check: delay-loaded WinHTTP, one bounded request, test mode, no Store check'
 
     Assert-Match $main 'CommandLineToArgvW' 'Windows command lines must use the system parser.'

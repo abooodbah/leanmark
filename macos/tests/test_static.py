@@ -215,6 +215,15 @@ def main() -> int:
     ], "update check")
     require(delegate.find("_updateLastCheck = now;") < delegate.find("dataTaskWithRequest"),
             "the time of a check is saved before its request")
+    check_guard = delegate[delegate.find("- (void)maybeCheckForUpdate {"):]
+    require("!_firstPageShown" in check_guard[:check_guard.find("return;")],
+            "no check starts before the first page is shown, even when the box is ticked earlier")
+    choice = delegate[delegate.find("- (void)setUpdateCheckEnabled:(BOOL)enabled {"):]
+    choice = choice[:choice.find("\n}\n")]
+    require("if (![self saveUpdateValue:@(enabled) forKey:LMUpdateCheckKey]) {\n"
+            "        [self readUpdateValues:NO];" in choice and
+            choice.find("readUpdateValues:NO") < choice.find("sendUpdateCheckState"),
+            "when the choice cannot be saved, the stored choice is read back and sent to the page")
     require("boolForKey:LMUpdateCheckKey" not in delegate and
             "objectForKey:LMUpdateCheckLastKey" not in delegate,
             "the update values are read from the persistent domain only, never launch arguments")

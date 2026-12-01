@@ -158,9 +158,9 @@ const UPDATE_WORDING = {
     "バージョン {version} が公開されています。"],
   "update.open": ["Open the release page", "打开发布页面", "リリース ページを開く"],
   "update.commandLabel": ["To update, run:", "要更新，请运行：", "更新するには、次を実行します:"],
-  "update.commandNote": ["The new version can take a few days to reach the package manager.",
-    "新版本可能需要几天才会出现在包管理器中。",
-    "新しいバージョンがパッケージ マネージャーに届くまで数日かかることがあります。"],
+  "update.commandNote": ["The package manager may not have the new version yet.",
+    "包管理器中可能还没有新版本。",
+    "パッケージ マネージャーにはまだ新しいバージョンがない場合があります。"],
   "update.dismiss": ["Dismiss", "关闭", "閉じる"],
 };
 const wordingDrift = Object.keys(UPDATE_WORDING).filter((key) => {

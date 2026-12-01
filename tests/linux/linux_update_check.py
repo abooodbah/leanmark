@@ -773,24 +773,121 @@ waitFor(ready, function () {
                   "started" not in app.updates(),
                   "the time another process saved is read again before deciding: no request")
 
-            # 16. A store whose time cannot be saved (its folder is a file, so
-            #     not even root can write it): turning the check on makes no
-            #     request.
-            blocker = folder / "blocker"
-            blocker.write_text("a file where the store's folder should be\n", encoding="utf-8")
+            # 16. A store whose time cannot be saved makes no request. The
+            #     store can be read but not written, even by root: its name
+            #     leaves no room for the temporary file a save writes beside
+            #     it (".XXXXXX" past the 255-byte name limit).
+            unwritable = folder / ("u" * 248 + ".ini")
+            unwritable.write_text("[Updates]\nCheck=true\nLastCheck=0\n", encoding="utf-8")
             before = len(server.requests)
-            app = Launch(build, assets, folder, """
-waitFor(ready, function () {
-  byId("settingsUpdateCheck").click();
-  later(2500, function () { report("state", state()); quit(); });
-});
-""", [url, f"--update-check-now={START + 80 * DAY}",
-      f"--update-check-store={blocker / 'updates.ini'}"])
+            app = Launch(build, assets, folder, REPORT_AND_QUIT,
+                         [url, f"--update-check-now={START + 80 * DAY}",
+                          f"--update-check-store={unwritable}"])
             state = app.wait("LEANMARK_TEST", "state")
             app.finish()
             check(state is not None and state["setting"] and len(server.requests) == before and
                   "not-started time-not-saved" in app.updates(),
                   f"when the time cannot be saved, there is no check ({app.updates()})")
+            check(unwritable.read_text(encoding="utf-8") == "[Updates]\nCheck=true\nLastCheck=0\n",
+                  "and the store is as it was")
+
+            # 17. The box ticked before the first page is shown (a large
+            #     document still loading): no request until the page is
+            #     shown, then one. The script posts the choice at "ready" and
+            #     holds the page for 1.5 s, so the first page comes later.
+            store.write_text("[Updates]\nCheck=false\nLastCheck=0\n", encoding="utf-8")
+            server.release("v" + bump(version, 6))
+            before = len(server.requests)
+            app = launch(START + 90 * DAY, """
+post("update-check|on");
+var holdUntil = Date.now() + 1500;
+while (Date.now() < holdUntil) {}
+waitFor(function () { return ready() && !byId("updateBar").hidden; }, function () {
+  report("state", state());
+  quit();
+}, 15000);
+""")
+            state = app.wait("LEANMARK_TEST", "state")
+            settle(app, 0)
+            app.finish()
+            updates = app.updates()
+            check("page-shown" in updates and "started" in updates and
+                  updates.index("page-shown") < updates.index("started"),
+                  f"a box ticked before the first page waits for it ({updates})")
+            check(len(server.requests) == before + 1 and state is not None and state["notice"],
+                  f"then one request and the notice ({len(server.requests) - before})")
+
+            # 18. The store disappears, or can no longer be read, while a
+            #     launch that read "on" waits for its first page: the choice
+            #     reads as off, as a missing value does on Windows, so there
+            #     is no request and no store is written again.
+            for gone in ("deleted", "replaced by a folder"):
+                store.write_text("[Updates]\nCheck=true\nLastCheck=0\n", encoding="utf-8")
+                before = len(server.requests)
+                app = launch(START + 100 * DAY, """
+report("hold", true);
+var holdUntil = Date.now() + 2000;
+while (Date.now() < holdUntil) {}
+waitFor(ready, function () {
+  later(1500, function () { report("state", state()); quit(); });
+});
+""")
+                held = app.wait("LEANMARK_TEST", "hold")
+                store.unlink()
+                if gone != "deleted":
+                    store.mkdir()
+                state = app.wait("LEANMARK_TEST", "state")
+                app.finish()
+                check(held is True and state is not None and not state["setting"] and
+                      len(server.requests) == before and "started" not in app.updates(),
+                      f"a store {gone} before the first page: the box reads off and no request "
+                      f"({app.updates()})")
+                check((not store.exists()) if gone == "deleted" else
+                      (store.is_dir() and not any(store.iterdir())),
+                      f"and the store {gone} is not written again")
+                if store.is_dir():
+                    store.rmdir()
+
+            # 19. Saving the choice fails: the box shows the choice that is
+            #     stored, which is what the next launch will do. The store can
+            #     be read but not written (as in 16); when not running as
+            #     root, a store in a read-only folder too.
+            stores = [(folder / ("r" * 248 + ".ini"), "a store that cannot be written")]
+            if os.geteuid() != 0:
+                locked = folder / "locked"
+                locked.mkdir()
+                stores.append((locked / "updates.ini", "a store in a read-only folder"))
+            for target, name in stores:
+                for stored, clicked in (("false", "on"), ("true", "off")):
+                    content = f"[Updates]\nCheck={stored}\nLastCheck={START + 110 * DAY - 60}\n"
+                    if target.parent.name == "locked":
+                        target.parent.chmod(0o700)
+                    target.write_text(content, encoding="utf-8")
+                    if target.parent.name == "locked":
+                        target.parent.chmod(0o500)
+                    before = len(server.requests)
+                    app = Launch(build, assets, folder, """
+waitFor(ready, function () {
+  later(500, function () {
+    report("before", state());
+    byId("settingsUpdateCheck").click();
+    later(2000, function () { report("state", state()); quit(); });
+  });
+});
+""", [url, f"--update-check-now={START + 110 * DAY}", f"--update-check-store={target}"])
+                    before_state = app.wait("LEANMARK_TEST", "before")
+                    state = app.wait("LEANMARK_TEST", "state")
+                    app.finish()
+                    check(before_state is not None and before_state["setting"] == (stored == "true") and
+                          state is not None and state["setting"] == (stored == "true") and
+                          len(server.requests) == before,
+                          f"{name}: turning the check {clicked} is not saved, so the box shows "
+                          f"the stored choice again ({before_state and before_state['setting']} "
+                          f"then {state and state['setting']})")
+                    check(target.read_text(encoding="utf-8") == content,
+                          f"{name}: the store is unchanged after turning the check {clicked}")
+                if target.parent.name == "locked":
+                    target.parent.chmod(0o700)
 
             # 12. None of these launches touched the user's own update values.
             text = user_settings.read_text()
