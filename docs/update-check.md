@@ -16,9 +16,9 @@ places where LeanMark differs are listed at the end.
   hand-kept version. The line is there in every install, the Store one
   included.
 - Settings has an Updates group with one tick box, "Check for a new version
-  once a day", unticked by default, and a note: "LeanMark asks GitHub for the
-  number of its latest release. GitHub sees your IP address; nothing else is
-  sent. Off unless you turn it on." The group is not there in a Store
+  once a day", unticked by default, and a note: "LeanMark asks GitHub
+  (api.github.com) for the number of its latest release. GitHub sees your IP
+  address. Off unless you turn it on." The group is not there in a Store
   install.
 - When the check finds a newer release, a quiet line under the toolbar says
   "Version X is available." with a button, "Open the release page", and a
@@ -26,9 +26,10 @@ places where LeanMark differs are listed at the end.
   polite live region. Nothing is downloaded or installed.
 - A copy installed by winget, Scoop or Chocolatey shows the command that
   updates it instead of the button, when the host can tell the source for
-  certain (see below), introduced as "When your package manager has this
-  version, run:", because a package manager can get a release some days
-  after GitHub. Otherwise it shows the button.
+  certain (see below), as "To update, run:" and the command, with the note
+  "The new version can take a few days to reach the package manager." under
+  it: the notice follows GitHub, and a package manager can get a release
+  some days later. Otherwise it shows the button.
 - Dismissing hides that version for good; a later version shows again. On
   Linux and macOS, where each document has its own window, dismissing in one
   window hides the line in every window.
@@ -187,7 +188,7 @@ to be shown.
 | Microsoft Store (MSIX) | The process has a package identity (`GetCurrentPackageFullName` answers 0 or `ERROR_INSUFFICIENT_BUFFER`) | No check at all: no setting, no request, and no update values read or saved; the version line stays |
 | winget | The executable is under `%LOCALAPPDATA%\Microsoft\WinGet\Packages\abooodbah.LeanMark_<source>\` or `%ProgramFiles%\WinGet\Packages\abooodbah.LeanMark_<source>\`; the folder name elsewhere does not count | `winget upgrade abooodbah.LeanMark` |
 | Scoop | The executable is under `<scoop root>\apps\leanmark\` (`%SCOOP%` or `%USERPROFILE%\scoop`) and Scoop's `manifest.json` sits beside it (the bucket's manifest extracts the ZIP's folder, so it does) | `scoop update leanmark` |
-| Scoop, global | The same under `%SCOOP_GLOBAL%` or `%ProgramData%\scoop` | `scoop update leanmark -g` |
+| Scoop, global | The same under `%SCOOP_GLOBAL%` or `%ProgramData%\scoop` | `scoop update leanmark --global` (Scoop's `-g, --global`, from an administrator prompt) |
 | Chocolatey | The executable is under `%ChocolateyInstall%\lib\leanmark\` and `leanmark.nupkg` is there | `choco upgrade leanmark -y` |
 | Anything else (the ZIP, `install.ps1`) | | The release page button |
 
