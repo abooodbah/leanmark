@@ -9,7 +9,7 @@
 
 namespace {
 
-std::vector<std::wstring> DocumentArguments() {
+std::vector<std::wstring> DocumentArguments(UpdateTestOptions& update) {
     int argumentCount = 0;
     wchar_t** arguments =
         CommandLineToArgvW(GetCommandLineW(), &argumentCount);
@@ -23,6 +23,21 @@ std::vector<std::wstring> DocumentArguments() {
         const std::wstring argument(arguments[index]);
         if (!afterSeparator && argument == L"--") {
             afterSeparator = true;
+            continue;
+        }
+        // The update check's test hooks (core/UpdateCheck.h). Any of them,
+        // valid or not, puts the launch in test mode.
+        if (!afterSeparator && argument.rfind(L"--update-check-", 0) == 0) {
+            update.testHook = true;
+            const std::string narrow = leanmark::WideToUtf8(argument);
+            if (const auto endpoint = leanmark::update::ParseTestUrlFlag(narrow)) {
+                update.endpoint = endpoint;
+            } else if (const auto now = leanmark::update::ParseTestNowFlag(narrow)) {
+                update.now = now;
+            } else if (const auto store = leanmark::update::ParseTestStoreFlag(
+                           narrow, leanmark::update::TestStoreKind::Name)) {
+                update.store = store;
+            }
             continue;
         }
         if (!afterSeparator && !argument.empty() && argument.front() == L'-') {
@@ -160,7 +175,8 @@ int WINAPI wWinMain(
     HINSTANCE instance, HINSTANCE, wchar_t*, int showCommand) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
-    auto documents = DocumentArguments();
+    UpdateTestOptions updateOptions;
+    auto documents = DocumentArguments(updateOptions);
     const std::wstring executable = ExecutablePath();
 
     // The first launch owns this mutex for its lifetime. A later launch sends
@@ -195,7 +211,7 @@ int WINAPI wWinMain(
 
     int exitCode = 0;
     {
-        LeanMarkApp app(std::move(documents));
+        LeanMarkApp app(std::move(documents), std::move(updateOptions));
         exitCode = app.Run(instance, showCommand);
     }
     if (instanceMutex != nullptr) {

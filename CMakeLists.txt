@@ -47,6 +47,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(GTK4 REQUIRED IMPORTED_TARGET "gtk4>=4.10")
   pkg_check_modules(WEBKITGTK REQUIRED IMPORTED_TARGET "webkitgtk-6.0>=2.44")
+  # The optional update check's HTTP client: libsoup 3, which WebKitGTK
+  # already loads, so linking it adds no library to a launch.
+  pkg_check_modules(SOUP REQUIRED IMPORTED_TARGET "libsoup-3.0")
   find_program(LEANMARK_NODE_EXECUTABLE NAMES node nodejs REQUIRED)
 
   set(LEANMARK_RUNTIME_ROOT "${CMAKE_CURRENT_BINARY_DIR}/runtime")
@@ -83,11 +86,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_compile_features(leanmark PRIVATE cxx_std_17)
   target_compile_options(leanmark PRIVATE -Wall -Wextra -Wpedantic)
   target_compile_definitions(leanmark PRIVATE
-    "LEANMARK_INSTALL_ASSETS_DIR=\"${CMAKE_INSTALL_FULL_DATADIR}/leanmark/assets\"")
+    "LEANMARK_INSTALL_ASSETS_DIR=\"${CMAKE_INSTALL_FULL_DATADIR}/leanmark/assets\""
+    "LEANMARK_VERSION=\"${PROJECT_VERSION}\"")
   target_link_libraries(leanmark PRIVATE
     leanmark_core
     PkgConfig::GTK4
-    PkgConfig::WEBKITGTK)
+    PkgConfig::WEBKITGTK
+    PkgConfig::SOUP)
 
   configure_file(
     packaging/linux/io.github.abooodbah.leanmark.metainfo.xml.in

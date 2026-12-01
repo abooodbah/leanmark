@@ -39,6 +39,15 @@
         "settings.textWidth": "Text width",
         "settings.language": "Language",
         "settings.shortcuts": "Keyboard shortcuts",
+        "settings.updates": "Updates",
+        "settings.updateCheck": "Check for a new version once a day",
+        "settings.updateNote": "LeanMark asks GitHub for the number of its latest release and sends nothing else. Off unless you turn it on.",
+        "settings.version": "LeanMark {version}",
+        "update.label": "New version",
+        "update.available": "Version {version} is available.",
+        "update.open": "Open the release page",
+        "update.commandLabel": "To update, run:",
+        "update.dismiss": "Dismiss",
         "language.system": "System",
         "theme.system": "System",
         "theme.light": "Light",
@@ -164,6 +173,15 @@
         "settings.textWidth": "文本宽度",
         "settings.language": "语言",
         "settings.shortcuts": "键盘快捷键",
+        "settings.updates": "更新",
+        "settings.updateCheck": "每天检查一次是否有新版本",
+        "settings.updateNote": "LeanMark 只向 GitHub 查询最新发布的版本号，不发送其他任何内容。除非你打开此选项，否则不会检查。",
+        "settings.version": "LeanMark {version}",
+        "update.label": "新版本",
+        "update.available": "版本 {version} 已发布。",
+        "update.open": "打开发布页面",
+        "update.commandLabel": "要更新，请运行：",
+        "update.dismiss": "关闭",
         "language.system": "跟随系统",
         "theme.system": "跟随系统",
         "theme.light": "浅色",
@@ -289,6 +307,15 @@
         "settings.textWidth": "テキスト幅",
         "settings.language": "言語",
         "settings.shortcuts": "キーボード ショートカット",
+        "settings.updates": "更新",
+        "settings.updateCheck": "新しいバージョンを 1 日に 1 回確認する",
+        "settings.updateNote": "LeanMark は GitHub に最新リリースのバージョン番号だけを問い合わせ、それ以外は何も送信しません。オンにしない限り確認しません。",
+        "settings.version": "LeanMark {version}",
+        "update.label": "新しいバージョン",
+        "update.available": "バージョン {version} が公開されています。",
+        "update.open": "リリース ページを開く",
+        "update.commandLabel": "更新するには、次を実行します:",
+        "update.dismiss": "閉じる",
         "language.system": "システム",
         "theme.system": "システム",
         "theme.light": "ライト",
@@ -556,6 +583,9 @@
     settingsButton: document.getElementById("settingsButton"),
     settingsClose: document.getElementById("settingsClose"),
     settingsPanel: document.getElementById("settingsPanel"),
+    settingsUpdateCheck: document.getElementById("settingsUpdateCheck"),
+    settingsUpdates: document.getElementById("settingsUpdates"),
+    settingsVersion: document.getElementById("settingsVersion"),
     settingsZoomIn: document.getElementById("settingsZoomIn"),
     settingsZoomOut: document.getElementById("settingsZoomOut"),
     settingsZoomReset: document.getElementById("settingsZoomReset"),
@@ -570,6 +600,12 @@
     themeButton: document.getElementById("themeButton"),
     themeLabel: document.getElementById("themeLabel"),
     themeSwatch: document.getElementById("themeSwatch"),
+    updateBar: document.getElementById("updateBar"),
+    updateCommand: document.getElementById("updateCommand"),
+    updateCommandText: document.getElementById("updateCommandText"),
+    updateDismiss: document.getElementById("updateDismiss"),
+    updateOpen: document.getElementById("updateOpen"),
+    updateText: document.getElementById("updateText"),
     viewer: document.getElementById("figureViewer"),
     viewerCanvas: document.getElementById("viewerCanvas"),
     viewerLevel: document.getElementById("viewerLevel"),
@@ -643,6 +679,17 @@
   var language = initialLanguage();
   var languageSetting = "system";
   var hostSystemLanguage = "";
+  // The version and the optional update check (docs/update-check.md). The
+  // host names its version, sends updateCheck only where the check exists
+  // (not in a Microsoft Store install), and sends an update message only
+  // when the check is on and found a newer release. The page makes no
+  // request itself: it shows what the host found and posts the reader's
+  // choices, naming a version and never an address.
+  var hostVersion = "";
+  var updateCheck = { available: false, enabled: false };
+  var pendingUpdate = null;
+  var VERSION_PATTERN = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/;
+  var pageShownPosted = false;
   // What the state pane and the file line show, kept so a language change can
   // write them again.
   var stateView = { kind: "empty", message: "", fileName: "" };
@@ -891,6 +938,22 @@
     elements.statePane.hidden = true;
     elements.readerPane.hidden = false;
     elements.copyButton.disabled = false;
+    notePageShown();
+  }
+
+  // Once per page load, after the first document, error, or empty page has
+  // been painted. The hosts start the optional update check only after it,
+  // so the check never delays the first page.
+  function notePageShown() {
+    if (pageShownPosted) {
+      return;
+    }
+    pageShownPosted = true;
+    requestAnimationFrame(function () {
+      window.setTimeout(function () {
+        post("page-shown");
+      }, 0);
+    });
   }
 
   // kind is "empty", "emptyShort" (tests), or "error" with the host's message.
@@ -922,6 +985,7 @@
     elements.progress.style.width = "0";
     elements.progress.setAttribute("aria-valuenow", "0");
     document.documentElement.dataset.renderState = "ready";
+    notePageShown();
   }
 
   function blockedImageText(note) {
@@ -2263,6 +2327,9 @@
         applyLanguage(interfaceStrings.resolve(languageSetting, systemLanguageTag()));
       }
       hostCopiesSource = data.copySource === true;
+      hostVersion = typeof data.version === "string" ? data.version.slice(0, 20) : "";
+      renderVersion();
+      receiveUpdateCheck(data);
       hostHasTabs = data.tabs === true;
       hostIsMac = data.platform === "macos";
       hostShortcuts = (Array.isArray(data.shortcuts) ? data.shortcuts.slice(0, 100) : [])
@@ -2289,6 +2356,11 @@
     } else if (data.type === "error") {
       applyTheme(data.theme || currentTheme, false);
       showState("error", data.message || "", data.fileName || "");
+    } else if (data.type === "update") {
+      receiveUpdate(data);
+    } else if (data.type === "updateCheck") {
+      // A host with several windows tells each one when the choice changes.
+      receiveUpdateCheck({ updateCheck: data });
     } else if (data.type === "status") {
       showStatus(interfaceStrings.hostText(language, data.message || ""), data.tone || "info");
     } else if (data.type === "theme") {
@@ -2346,8 +2418,21 @@
       chooseWidth(input.value);
     } else if (input.name === "settings-language") {
       chooseLanguage(input.value);
+    } else if (input === elements.settingsUpdateCheck) {
+      chooseUpdateCheck(input.checked);
     }
   });
+  // The host opens the release page it builds from the version it found;
+  // the page names only the version.
+  elements.updateOpen.addEventListener("click", function () {
+    if (pendingUpdate) {
+      post("open-release|" + pendingUpdate.version);
+    }
+  });
+  elements.updateDismiss.addEventListener("click", dismissUpdate);
+  if (window.ResizeObserver) {
+    new ResizeObserver(syncChromeHeight).observe(elements.chrome);
+  }
   elements.settingsZoomIn.addEventListener("click", function () {
     zoomPage("in");
   });
@@ -2752,6 +2837,102 @@
     post("language|" + languageSetting);
   }
 
+  function receiveUpdateCheck(data) {
+    var check = data.updateCheck && typeof data.updateCheck === "object"
+      ? data.updateCheck
+      : null;
+    updateCheck.available = !!check && check.available === true;
+    updateCheck.enabled = updateCheck.available && check.enabled === true;
+    elements.settingsUpdates.hidden = !updateCheck.available;
+    elements.settingsUpdateCheck.checked = updateCheck.enabled;
+    if (!updateCheck.enabled && pendingUpdate) {
+      pendingUpdate = null;
+      renderUpdate();
+    }
+  }
+
+  function renderVersion() {
+    var shown = VERSION_PATTERN.test(hostVersion);
+    elements.settingsVersion.hidden = !shown;
+    elements.settingsVersion.textContent = shown
+      ? t("settings.version", { version: hostVersion })
+      : "";
+  }
+
+  function receiveUpdate(data) {
+    var version = typeof data.version === "string" ? data.version : "";
+    // An empty version takes the line away, as when another window of the
+    // same host dismissed it.
+    if (version === "" && pendingUpdate) {
+      pendingUpdate = null;
+      renderUpdate();
+      return;
+    }
+    if (!VERSION_PATTERN.test(version) || !updateCheck.enabled) {
+      return;
+    }
+    var command = typeof data.command === "string" && data.command.length <= 80
+      ? data.command
+      : "";
+    var announceIt = !pendingUpdate || pendingUpdate.version !== version;
+    pendingUpdate = { version: version, command: command };
+    renderUpdate();
+    if (announceIt) {
+      announce(t("update.available", { version: version }));
+    }
+  }
+
+  function renderUpdate() {
+    elements.updateBar.hidden = !pendingUpdate;
+    if (pendingUpdate) {
+      elements.updateText.textContent = t("update.available", { version: pendingUpdate.version });
+      elements.updateCommand.hidden = !pendingUpdate.command;
+      elements.updateCommandText.textContent = pendingUpdate.command;
+      elements.updateOpen.hidden = !!pendingUpdate.command;
+    }
+    syncChromeHeight();
+  }
+
+  // The header is taller while the update line is shown, and the line can
+  // wrap in a narrow window. The settings panel, the outline, and heading
+  // anchors sit below the header through --chrome-height, so it follows the
+  // header's measured height then; otherwise reader.css sets it.
+  function syncChromeHeight() {
+    var root = document.documentElement;
+    if (elements.updateBar.hidden) {
+      root.style.removeProperty("--chrome-height");
+    } else {
+      root.style.setProperty("--chrome-height",
+        Math.ceil(elements.chrome.getBoundingClientRect().height) + "px");
+    }
+  }
+
+  function dismissUpdate() {
+    if (!pendingUpdate) {
+      return;
+    }
+    var hadFocus = elements.updateBar.contains(document.activeElement);
+    post("dismiss-update|" + pendingUpdate.version);
+    pendingUpdate = null;
+    renderUpdate();
+    if (hadFocus) {
+      elements.settingsButton.focus({ preventScroll: true });
+    }
+  }
+
+  function chooseUpdateCheck(enabled) {
+    if (!updateCheck.available) {
+      return;
+    }
+    updateCheck.enabled = enabled;
+    post("update-check|" + (enabled ? "on" : "off"));
+    // Turned off, the check shows nothing, not even a line it found earlier.
+    if (!enabled && pendingUpdate) {
+      pendingUpdate = null;
+      renderUpdate();
+    }
+  }
+
   function applyLanguage(next) {
     next = interfaceStrings.languages.indexOf(next) >= 0 ? next : "en";
     if (next !== language) {
@@ -2787,6 +2968,8 @@
     if (!elements.settingsPanel.hidden) {
       renderShortcutList();
     }
+    renderVersion();
+    renderUpdate();
   }
 
   // The labels the page added to the document on screen.

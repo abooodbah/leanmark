@@ -468,6 +468,61 @@ button {
   display: none;
 }
 
+/* A newer release, when the update check is on (docs/update-check.md): one
+   quiet line under the toolbar, which the reader can dismiss. While it is
+   shown, reader.js sets --chrome-height to the header's measured height. */
+.update-bar {
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.update-row {
+  display: flex;
+  min-height: 36px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-5);
+}
+
+.update-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: var(--text-secondary);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+.update-text,
+.update-command {
+  margin: 0;
+  color: var(--text-primary);
+  line-height: 1.45;
+}
+
+.update-command code {
+  font-family: var(--font-mono);
+  user-select: all;
+}
+
+.update-actions {
+  display: flex;
+  margin-left: auto;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.update-open {
+  height: 30px;
+  padding: 0 var(--space-3);
+  color: var(--link);
+  font-size: 13px;
+}
+
 .tab {
   position: relative;
   display: flex;
@@ -1425,6 +1480,19 @@ button {
 .settings-choice input {
   margin: 0;
   accent-color: var(--link);
+}
+
+.settings-note {
+  margin: var(--space-1) 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.settings-version {
+  margin: var(--space-5) 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
 }
 
 .settings-zoom {

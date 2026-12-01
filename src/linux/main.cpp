@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "LinuxApp.h"
+#include "core/UpdateCheck.h"
 
 namespace {
 
@@ -13,6 +14,7 @@ struct ApplicationState {
     std::vector<std::filesystem::path> documents;
     bool smokeTest = false;
     int smokeExitCode = 0;
+    leanmark::linux_host::UpdateOptions update;
 };
 
 bool ParseArguments(
@@ -40,6 +42,34 @@ bool ParseArguments(
             state->documents.emplace_back(argv[++index]);
             continue;
         }
+        // The update check's test hooks (core/UpdateCheck.h), inert unless
+        // given. A wrong value stops the launch rather than reach GitHub.
+        if (!afterSeparator && argument.rfind(leanmark::update::kTestUrlFlag, 0) == 0) {
+            state->update.endpoint = leanmark::update::ParseTestUrlFlag(argument);
+            if (!state->update.endpoint) {
+                std::cerr << "--update-check-url accepts only http://127.0.0.1:PORT/PATH.\n";
+                return false;
+            }
+            continue;
+        }
+        if (!afterSeparator && argument.rfind(leanmark::update::kTestNowFlag, 0) == 0) {
+            state->update.now = leanmark::update::ParseTestNowFlag(argument);
+            if (!state->update.now) {
+                std::cerr << "--update-check-now needs whole seconds since 1970.\n";
+                return false;
+            }
+            continue;
+        }
+        if (!afterSeparator && argument.rfind(leanmark::update::kTestStoreFlag, 0) == 0) {
+            const auto store = leanmark::update::ParseTestStoreFlag(
+                argument, leanmark::update::TestStoreKind::Path);
+            if (!store) {
+                std::cerr << "--update-check-store needs an absolute path.\n";
+                return false;
+            }
+            state->update.store = std::filesystem::path(*store);
+            continue;
+        }
         if (!afterSeparator && !argument.empty() && argument.front() == '-') {
             std::cerr << "Unknown option: " << argument << '\n';
             return false;
@@ -56,6 +86,8 @@ bool ParseArguments(
 
 void Activate(GtkApplication* application, gpointer data) {
     auto* state = static_cast<ApplicationState*>(data);
+    state->update.smokeTest = state->smokeTest;
+    leanmark::linux_host::LinuxApp::ConfigureUpdateCheck(state->update);
     if (state->documents.empty()) {
         leanmark::linux_host::LinuxApp::Create(
             application, {}, false, nullptr);

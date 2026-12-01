@@ -3,22 +3,27 @@
 #include "resource.h"
 
 #include <WebView2EnvironmentOptions.h>
+#include <appmodel.h>
 #include <dwmapi.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
 #include <shobjidl.h>
+#include <winhttp.h>
 
 #include <algorithm>
 #include <climits>
 #include <cmath>
 #include <cstring>
+#include <ctime>
 #include <cwctype>
 #include <filesystem>
 #include <initializer_list>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -40,6 +45,9 @@ constexpr wchar_t kDocumentHostSuffix[] = L".doc.leanmark.invalid";
 constexpr wchar_t kDocumentRequestFilter[] = L"https://*.doc.leanmark.invalid/*";
 constexpr std::uintmax_t kMaximumImageBytes = 64ull * 1024ull * 1024ull;
 constexpr wchar_t kSettingsKey[] = L"Software\\LeanMark";
+// The update check's test stores (--update-check-store), apart from the
+// user's settings.
+constexpr wchar_t kUpdateTestStoreRoot[] = L"Software\\LeanMark-tests";
 
 // A reader of static text gains nothing from GPU rasterization. On WebView2 153
 // the GPU process measured about 70 MiB private with it and about 15 MiB with
@@ -382,14 +390,162 @@ std::string SystemLanguageTag() {
     return leanmark::WideToUtf8(name);
 }
 
+std::wstring EnvironmentValue(const wchar_t* name) {
+    const DWORD required = GetEnvironmentVariableW(name, nullptr, 0);
+    if (required == 0) {
+        return {};
+    }
+    std::wstring value(required, L'\0');
+    const DWORD written = GetEnvironmentVariableW(name, value.data(), required);
+    if (written == 0 || written >= required) {
+        return {};
+    }
+    value.resize(written);
+    return value;
+}
+
+bool FileExists(const std::wstring& path) {
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES &&
+           (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+std::wstring ExecutablePath() {
+    std::wstring path(32768, L'\0');
+    const DWORD length =
+        GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+    if (length == 0 || length >= path.size()) {
+        return {};
+    }
+    path.resize(length);
+    return path;
+}
+
+// The product version of LeanMark.exe's own VERSIONINFO resource
+// (src/LeanMark.rc), which CI checks against package.json. It is read from
+// the resource directly, so no version.dll is loaded. Resource 1 is
+// VS_VERSION_INFO.
+std::optional<leanmark::update::Version> ExecutableVersion() {
+    const HRSRC resource = FindResourceW(nullptr, MAKEINTRESOURCEW(1), RT_VERSION);
+    if (resource == nullptr) {
+        return std::nullopt;
+    }
+    const HGLOBAL loaded = LoadResource(nullptr, resource);
+    const void* data = loaded == nullptr ? nullptr : LockResource(loaded);
+    if (data == nullptr) {
+        return std::nullopt;
+    }
+    return leanmark::update::VersionFromResource(
+        static_cast<const unsigned char*>(data), SizeofResource(nullptr, resource));
+}
+
+// One GET with WinHTTP, on a worker thread: a fixed User-Agent and Accept
+// header, no cookies, no redirect followed, the system's proxy settings.
+// WinHTTP is delay-loaded (src/LeanMark.vcxproj), so winhttp.dll is loaded
+// only when a check runs. Returns the body of a 200 answer, or null.
+std::string* RequestLatestRelease(const std::optional<leanmark::update::LocalEndpoint>& endpoint) {
+    namespace update = leanmark::update;
+    const bool secure = !endpoint;
+    const std::wstring host = secure ? leanmark::Utf8ToWide(update::kHost) : L"127.0.0.1";
+    const INTERNET_PORT port =
+        secure ? INTERNET_DEFAULT_HTTPS_PORT : static_cast<INTERNET_PORT>(endpoint->port);
+    const std::wstring path =
+        leanmark::Utf8ToWide(secure ? std::string(update::kPath) : endpoint->path);
+    const std::wstring userAgent = leanmark::Utf8ToWide(update::kUserAgent);
+    std::string* body = nullptr;
+    HINTERNET session = WinHttpOpen(userAgent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                    WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    HINTERNET connection = nullptr;
+    HINTERNET request = nullptr;
+    if (session != nullptr) {
+        const int timeout = static_cast<int>(update::kTimeoutSeconds) * 1000;
+        WinHttpSetTimeouts(session, timeout, timeout, timeout, timeout);
+        connection = WinHttpConnect(session, host.c_str(), port, 0);
+    }
+    if (connection != nullptr) {
+        request = WinHttpOpenRequest(connection, L"GET", path.c_str(), nullptr,
+                                     WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                     secure ? WINHTTP_FLAG_SECURE : 0);
+    }
+    if (request != nullptr) {
+        DWORD features = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS;
+        WinHttpSetOption(request, WINHTTP_OPTION_DISABLE_FEATURE, &features, sizeof(features));
+        const std::wstring accept = L"Accept: " + leanmark::Utf8ToWide(update::kAccept) + L"\r\n";
+        DWORD status = 0;
+        DWORD statusBytes = sizeof(status);
+        if (WinHttpSendRequest(request, accept.c_str(), static_cast<DWORD>(-1L),
+                               WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+            WinHttpReceiveResponse(request, nullptr) &&
+            WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusBytes,
+                                WINHTTP_NO_HEADER_INDEX) &&
+            status == HTTP_STATUS_OK) {
+            auto text = std::make_unique<std::string>();
+            bool complete = true;
+            for (;;) {
+                DWORD available = 0;
+                if (!WinHttpQueryDataAvailable(request, &available)) {
+                    complete = false;
+                    break;
+                }
+                if (available == 0) {
+                    break;
+                }
+                if (text->size() + available > update::kMaximumResponseBytes) {
+                    complete = false;
+                    break;
+                }
+                const std::size_t offset = text->size();
+                text->resize(offset + available);
+                DWORD read = 0;
+                if (!WinHttpReadData(request, text->data() + offset, available, &read)) {
+                    complete = false;
+                    break;
+                }
+                text->resize(offset + read);
+            }
+            if (complete) {
+                body = text.release();
+            }
+        }
+    }
+    if (request != nullptr) {
+        WinHttpCloseHandle(request);
+    }
+    if (connection != nullptr) {
+        WinHttpCloseHandle(connection);
+    }
+    if (session != nullptr) {
+        WinHttpCloseHandle(session);
+    }
+    return body;
+}
+
 }  // namespace
 
-LeanMarkApp::LeanMarkApp(std::vector<std::wstring> initialPaths)
+LeanMarkApp::LeanMarkApp(
+    std::vector<std::wstring> initialPaths, UpdateTestOptions updateOptions)
     : executableDirectory_(ExecutableDirectory()),
-      pendingPaths_(std::move(initialPaths)) {}
+      pendingPaths_(std::move(initialPaths)),
+      updateEndpoint_(updateOptions.endpoint),
+      updateNow_(updateOptions.now) {
+    // Test mode: any test hook (core/UpdateCheck.h). The DevTools port that
+    // the DOM and launch-time tests set is one, and so is any
+    // --update-check-* argument. The Windows host has no smoke test.
+    const bool testHook =
+        !EnvironmentValue(L"LEANMARK_TEST_DEVTOOLS_PORT").empty() || updateOptions.testHook;
+    updateRules_ = leanmark::update::RulesForLaunch(
+        false, testHook, updateEndpoint_.has_value(), updateOptions.store.has_value());
+    if (updateOptions.store) {
+        updateStoreKey_ = std::wstring(kUpdateTestStoreRoot) + L"\\" +
+                          leanmark::Utf8ToWide(*updateOptions.store);
+    }
+}
 
 int LeanMarkApp::Run(HINSTANCE instance, int showCommand) {
     instance_ = instance;
+    version_ = ExecutableVersion();
+    DetectInstallSource();
     LoadSettings();
 
     const HRESULT comResult =
@@ -553,6 +709,14 @@ LRESULT LeanMarkApp::HandleWindowMessage(
         case kRecreateWebViewMessage:
             RecreateWebView();
             return 0;
+        case kUpdateCheckMessage:
+            MaybeCheckForUpdate();
+            return 0;
+        case kUpdateFinishedMessage: {
+            std::unique_ptr<std::string> body(reinterpret_cast<std::string*>(lParam));
+            FinishUpdateCheck(body.get());
+            return 0;
+        }
         case WM_SETTINGCHANGE:
             if (theme_ == leanmark::core::Theme::System) {
                 ApplyWindowTheme();
@@ -1498,10 +1662,46 @@ void LeanMarkApp::HandleWebMessage(
         host += leanmark::core::LanguageSettingName(language_);
         host += "\",\"systemLanguage\":\"";
         leanmark::core::AppendJsonString(host, systemLanguage_);
-        host += "\"}";
+        host += "\"";
+        // The version line is there in every install, the Store one too.
+        if (version_) {
+            host += ",\"version\":\"";
+            host += leanmark::update::VersionString(*version_);
+            host += "\"";
+        }
+        // A Store install has no update check: no setting is offered.
+        if (leanmark::update::CheckAvailable(installSource_)) {
+            host += ",\"updateCheck\":{\"available\":true,\"enabled\":";
+            host += updateEnabled_ ? "true" : "false";
+            host += "}";
+        }
+        host += "}";
         PostJson(std::move(host));
         SendTabs();
         ShowActiveTab();
+        SendUpdate();
+        return;
+    }
+    if (message == L"page-shown") {
+        // The reader has painted its first document, error, or empty page:
+        // only now may the update check start. It starts from the message
+        // loop, outside this WebView2 event.
+        if (!firstPageShown_) {
+            firstPageShown_ = true;
+            PostMessageW(window_, kUpdateCheckMessage, 0, 0);
+        }
+        return;
+    }
+    if (message == L"update-check|on" || message == L"update-check|off") {
+        SetUpdateCheck(message == L"update-check|on");
+        return;
+    }
+    if (StartsWithInsensitive(message, L"open-release|")) {
+        OpenRelease(std::wstring_view(message).substr(13));
+        return;
+    }
+    if (StartsWithInsensitive(message, L"dismiss-update|")) {
+        DismissUpdate(std::wstring_view(message).substr(15));
         return;
     }
     if (message == L"open-file") {
@@ -1765,6 +1965,17 @@ void LeanMarkApp::LoadSettings() {
         language_ = leanmark::core::ParseLanguageSetting(leanmark::WideToUtf8(language));
     }
     systemLanguage_ = SystemLanguageTag();
+
+    // The update values: the user's settings, or in test mode only a test
+    // store. A Store install has no update check and reads none of them.
+    if (!leanmark::update::CheckAvailable(installSource_)) {
+        return;
+    }
+    if (updateRules_.values == leanmark::update::UpdateValues::UserSettings) {
+        ReadUpdateValues(kSettingsKey);
+    } else if (updateRules_.values == leanmark::update::UpdateValues::TestStore) {
+        ReadUpdateValues(updateStoreKey_);
+    }
 }
 
 void LeanMarkApp::SaveSettings() {
@@ -1815,7 +2026,186 @@ void LeanMarkApp::SaveSettings() {
         REG_SZ,
         reinterpret_cast<const BYTE*>(language.c_str()),
         static_cast<DWORD>((language.size() + 1) * sizeof(wchar_t)));
+    // A test-mode launch never writes the update values here, and a Store
+    // install writes none of them (WriteUpdateValues).
+    if (updateRules_.values == leanmark::update::UpdateValues::UserSettings) {
+        WriteUpdateValues(key);
+    }
     RegCloseKey(key);
+}
+
+// Update check ---------------------------------------------------------------
+
+// The update check is off unless UpdateCheck is 1.
+void LeanMarkApp::ReadUpdateValues(const std::wstring& keyPath) {
+    DWORD enabled = 0;
+    DWORD enabledBytes = sizeof(enabled);
+    updateEnabled_ = RegGetValueW(HKEY_CURRENT_USER, keyPath.c_str(), L"UpdateCheck",
+                                  RRF_RT_REG_DWORD, nullptr, &enabled,
+                                  &enabledBytes) == ERROR_SUCCESS &&
+                     enabled == 1;
+    ULONGLONG last = 0;
+    DWORD lastBytes = sizeof(last);
+    if (RegGetValueW(HKEY_CURRENT_USER, keyPath.c_str(), L"UpdateCheckLast", RRF_RT_REG_QWORD,
+                     nullptr, &last, &lastBytes) == ERROR_SUCCESS &&
+        last <= static_cast<ULONGLONG>(INT64_MAX)) {
+        updateLastCheck_ = static_cast<std::int64_t>(last);
+    }
+    wchar_t value[32] = {};
+    DWORD bytes = sizeof(value);
+    if (RegGetValueW(HKEY_CURRENT_USER, keyPath.c_str(), L"UpdateDismissed", RRF_RT_REG_SZ,
+                     nullptr, value, &bytes) == ERROR_SUCCESS &&
+        leanmark::update::ParseVersion(leanmark::WideToUtf8(value))) {
+        updateDismissed_ = leanmark::WideToUtf8(value);
+    }
+}
+
+void LeanMarkApp::WriteUpdateValues(HKEY key) const {
+    if (!leanmark::update::CheckAvailable(installSource_)) {
+        return;
+    }
+    const DWORD enabled = updateEnabled_ ? 1 : 0;
+    RegSetValueExW(key, L"UpdateCheck", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&enabled),
+                   sizeof(enabled));
+    const ULONGLONG last = static_cast<ULONGLONG>(updateLastCheck_ > 0 ? updateLastCheck_ : 0);
+    RegSetValueExW(key, L"UpdateCheckLast", 0, REG_QWORD, reinterpret_cast<const BYTE*>(&last),
+                   sizeof(last));
+    const std::wstring dismissed = leanmark::Utf8ToWide(updateDismissed_);
+    RegSetValueExW(key, L"UpdateDismissed", 0, REG_SZ,
+                   reinterpret_cast<const BYTE*>(dismissed.c_str()),
+                   static_cast<DWORD>((dismissed.size() + 1) * sizeof(wchar_t)));
+}
+
+// Writes the update values where this launch keeps them: the user's
+// settings, the test store key, or nowhere (core/UpdateCheck.h).
+void LeanMarkApp::SaveUpdateValues() {
+    switch (updateRules_.values) {
+        case leanmark::update::UpdateValues::UserSettings:
+            SaveSettings();
+            break;
+        case leanmark::update::UpdateValues::TestStore: {
+            HKEY key = nullptr;
+            if (RegCreateKeyExW(HKEY_CURRENT_USER, updateStoreKey_.c_str(), 0, nullptr, 0,
+                                KEY_SET_VALUE, nullptr, &key, nullptr) == ERROR_SUCCESS) {
+                WriteUpdateValues(key);
+                RegCloseKey(key);
+            }
+            break;
+        }
+        case leanmark::update::UpdateValues::Memory:
+            break;
+    }
+}
+
+// Where this copy came from, as far as can be told for certain: the Store
+// by package identity, winget, Scoop, and Chocolatey by their folders and
+// their own files.
+void LeanMarkApp::DetectInstallSource() {
+    leanmark::update::WindowsInstall install;
+    UINT32 length = 0;
+    install.packaged =
+        leanmark::update::IsPackagedResult(GetCurrentPackageFullName(&length, nullptr));
+    const std::wstring executable = ExecutablePath();
+    install.executable = leanmark::WideToUtf8(executable);
+    const std::wstring chocolatey = EnvironmentValue(L"ChocolateyInstall");
+    install.chocolateyRoot = leanmark::WideToUtf8(chocolatey);
+    install.chocolateyPackageFile =
+        !chocolatey.empty() && FileExists(chocolatey + L"\\lib\\leanmark\\leanmark.nupkg");
+    std::wstring scoop = EnvironmentValue(L"SCOOP");
+    if (scoop.empty() && !EnvironmentValue(L"USERPROFILE").empty()) {
+        scoop = EnvironmentValue(L"USERPROFILE") + L"\\scoop";
+    }
+    std::wstring scoopGlobal = EnvironmentValue(L"SCOOP_GLOBAL");
+    if (scoopGlobal.empty() && !EnvironmentValue(L"ProgramData").empty()) {
+        scoopGlobal = EnvironmentValue(L"ProgramData") + L"\\scoop";
+    }
+    install.scoopRoot = leanmark::WideToUtf8(scoop);
+    install.scoopGlobalRoot = leanmark::WideToUtf8(scoopGlobal);
+    install.scoopManifestFile = FileExists(executableDirectory_ + L"\\manifest.json");
+    installSource_ = leanmark::update::ClassifyWindowsInstall(install);
+}
+
+void LeanMarkApp::SendUpdate() {
+    if (leanmark::update::ShowsNotice(updateEnabled_, updateFound_, updateDismissed_)) {
+        PostJson(leanmark::update::UpdateMessageJson(*updateFound_, installSource_));
+    }
+}
+
+void LeanMarkApp::SetUpdateCheck(bool enabled) {
+    if (!leanmark::update::CheckAvailable(installSource_)) {
+        return;
+    }
+    updateEnabled_ = enabled;
+    if (!updateEnabled_) {
+        // Turned off: nothing found earlier is kept or shown.
+        updateFound_.reset();
+    }
+    SaveUpdateValues();
+    MaybeCheckForUpdate();
+}
+
+// At most one request a day, and only when the user turned the check on,
+// after the first page is shown, never in a Store install, and in test mode
+// only against a local --update-check-url. The time is saved before the
+// request starts, so a failed or slow check still counts. The request runs
+// on its own thread; the answer comes back to the window as
+// kUpdateFinishedMessage.
+void LeanMarkApp::MaybeCheckForUpdate() {
+    if (!updateRules_.mayCheck || !leanmark::update::CheckAvailable(installSource_) ||
+        !updateEnabled_ || !firstPageShown_ || updateStarted_ || !version_ ||
+        window_ == nullptr) {
+        return;
+    }
+    const std::int64_t now =
+        updateNow_ ? *updateNow_ : static_cast<std::int64_t>(std::time(nullptr));
+    if (!leanmark::update::CheckIsDue(now, updateLastCheck_)) {
+        return;
+    }
+    updateStarted_ = true;
+    updateLastCheck_ = now;
+    SaveUpdateValues();
+    const HWND window = window_;
+    const std::optional<leanmark::update::LocalEndpoint> endpoint = updateEndpoint_;
+    std::thread([window, endpoint]() {
+        std::string* body = RequestLatestRelease(endpoint);
+        if (!PostMessageW(window, kUpdateFinishedMessage, 0, reinterpret_cast<LPARAM>(body))) {
+            delete body;
+        }
+    }).detach();
+}
+
+// Offline, rate limited, an error status, JSON that is not a newer release,
+// or a check the user turned off meanwhile: nothing is shown.
+void LeanMarkApp::FinishUpdateCheck(const std::string* body) {
+    const auto found = body != nullptr && version_
+                           ? leanmark::update::NewerRelease(*body, *version_)
+                           : std::nullopt;
+    // A check the user turned off while it was in flight keeps nothing.
+    if (!found || !updateEnabled_) {
+        return;
+    }
+    updateFound_ = found;
+    SendUpdate();
+}
+
+// The release page is built from the version this session found; the page
+// only names it.
+void LeanMarkApp::OpenRelease(std::wstring_view version) {
+    const auto asked = leanmark::update::ParseVersion(leanmark::WideToUtf8(version));
+    if (updateFound_ && asked && leanmark::update::SameVersion(*asked, *updateFound_)) {
+        HandleLink(leanmark::Utf8ToWide(leanmark::update::ReleaseUrl(*updateFound_)),
+                   OpenMode::NewTab);
+    }
+}
+
+// Dismissing hides that version for good; a later version shows again.
+void LeanMarkApp::DismissUpdate(std::wstring_view version) {
+    const auto asked = leanmark::update::ParseVersion(leanmark::WideToUtf8(version));
+    if (updateFound_ && asked && leanmark::update::SameVersion(*asked, *updateFound_)) {
+        updateDismissed_ = leanmark::update::VersionString(*updateFound_);
+        updateFound_.reset();
+        SaveUpdateValues();
+    }
 }
 
 void LeanMarkApp::ApplyWindowTheme() {

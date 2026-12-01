@@ -3,10 +3,24 @@
 #import "LMDocument.h"
 #import "LMDocumentWindowController.h"
 
+#include "core/UpdateCheck.h"
+
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
+#include <optional>
+#include <string>
 
 namespace {
+
+NSString *const LMUpdateCheckKey = @"LeanMarkUpdateCheck";
+NSString *const LMUpdateCheckLastKey = @"LeanMarkUpdateCheckLast";
+NSString *const LMUpdateDismissedKey = @"LeanMarkUpdateDismissed";
+
+std::string UTF8(NSString *text) {
+    const char *utf8 = text.UTF8String;
+    return utf8 != nullptr ? utf8 : "";
+}
 
 NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
                      id target) {
@@ -19,10 +33,27 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
 
 }  // namespace
 
-@interface LMAppDelegate () {
+@interface LMAppDelegate () <NSURLSessionDataDelegate> {
     BOOL _smokeTesting;
     NSString *_smokePath;
     NSArray<NSString *> *_commandLinePaths;
+    // Update check state for this process.
+    std::optional<leanmark::update::LocalEndpoint> _updateEndpoint;
+    std::optional<std::int64_t> _updateNow;
+    BOOL _firstPageShown;
+    BOOL _updateStarted;
+    NSString *_updateFound;
+    // Test mode (core/UpdateCheck.h): the update values come from and go to
+    // the user's defaults, a test suite (--update-check-store), or nowhere.
+    BOOL _updateTestHook;
+    NSString *_updateStoreName;
+    leanmark::update::LaunchRules _updateRules;
+    NSUserDefaults *_updateDefaults;
+    BOOL _updateEnabled;
+    std::int64_t _updateLastCheck;
+    NSString *_updateDismissed;
+    // The answer so far; touched only on the session's delegate queue.
+    NSMutableData *_updateBody;
 }
 @end
 
@@ -31,7 +62,9 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
 - (instancetype)init {
     self = [super init];
     if (self != nil) {
+        _updateDismissed = @"";
         [self parseCommandLine];
+        [self loadUpdateValues];
     }
     return self;
 }
@@ -53,6 +86,21 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
         }
         if ([argument isEqualToString:@"--"]) {
             pathsOnly = YES;
+            continue;
+        }
+        if (!pathsOnly && [argument hasPrefix:@"--update-check-"]) {
+            // Any of these, valid or not, is a test hook (core/UpdateCheck.h).
+            _updateTestHook = YES;
+            const std::string text = UTF8(argument);
+            NSString *ownIdentifier = NSBundle.mainBundle.bundleIdentifier ?: @"";
+            if (const auto endpoint = leanmark::update::ParseTestUrlFlag(text)) {
+                _updateEndpoint = endpoint;
+            } else if (const auto now = leanmark::update::ParseTestNowFlag(text)) {
+                _updateNow = now;
+            } else if (const auto store = leanmark::update::ParseTestStoreFlag(
+                           text, leanmark::update::TestStoreKind::Name, UTF8(ownIdentifier))) {
+                _updateStoreName = @(store->c_str());
+            }
             continue;
         }
         if (pathsOnly || ![argument hasPrefix:@"-"]) {
@@ -352,6 +400,259 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
       [controller runSmokeCheckWithCompletion:^(BOOL success, NSString *detail) {
         [self finishSmokeTest:success detail:detail];
       }];
+    }];
+}
+
+#pragma mark - Version and update check
+
+- (nullable NSString *)buildVersion {
+    id version = NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"];
+    return [version isKindOfClass:NSString.class] &&
+                   leanmark::update::ParseVersion(UTF8((NSString *)version))
+               ? (NSString *)version
+               : nil;
+}
+
+- (void)forEachReader:(void (^)(LMDocumentWindowController *reader))body {
+    for (NSWindow *window in NSApp.windows) {
+        id controller = window.windowController;
+        if ([controller isKindOfClass:LMDocumentWindowController.class]) {
+            body((LMDocumentWindowController *)controller);
+        }
+    }
+}
+
+// Test mode is a smoke test or any test hook; then the update values never
+// come from or go to the user's own defaults.
+- (void)loadUpdateValues {
+    _updateRules = leanmark::update::RulesForLaunch(_smokeTesting, _updateTestHook,
+                                                    _updateEndpoint.has_value(),
+                                                    _updateStoreName != nil);
+    switch (_updateRules.values) {
+        case leanmark::update::UpdateValues::UserSettings:
+            _updateDefaults = NSUserDefaults.standardUserDefaults;
+            break;
+        case leanmark::update::UpdateValues::TestStore:
+            _updateDefaults = [[NSUserDefaults alloc] initWithSuiteName:_updateStoreName];
+            break;
+        case leanmark::update::UpdateValues::Memory:
+            _updateDefaults = nil;
+            break;
+    }
+    if (_updateDefaults == nil) {
+        return;
+    }
+    _updateEnabled = [_updateDefaults boolForKey:LMUpdateCheckKey];
+    id last = [_updateDefaults objectForKey:LMUpdateCheckLastKey];
+    _updateLastCheck = [last isKindOfClass:NSNumber.class] ? [last longLongValue] : 0;
+    NSString *dismissed = [_updateDefaults stringForKey:LMUpdateDismissedKey];
+    if (dismissed != nil && leanmark::update::ParseVersion(UTF8(dismissed))) {
+        _updateDismissed = dismissed;
+    }
+}
+
+- (void)saveUpdateValues {
+    if (_updateDefaults == nil) {
+        return;
+    }
+    [_updateDefaults setBool:_updateEnabled forKey:LMUpdateCheckKey];
+    [_updateDefaults setObject:@(static_cast<long long>(_updateLastCheck))
+                        forKey:LMUpdateCheckLastKey];
+    [_updateDefaults setObject:_updateDismissed forKey:LMUpdateDismissedKey];
+}
+
+- (BOOL)updateCheckEnabled {
+    return _updateEnabled;
+}
+
+- (void)setUpdateCheckEnabled:(BOOL)enabled {
+    _updateEnabled = enabled;
+    if (!enabled) {
+        // Turned off: nothing found earlier is kept or shown.
+        _updateFound = nil;
+    }
+    [self saveUpdateValues];
+    // Every window shows the same choice.
+    [self forEachReader:^(LMDocumentWindowController *reader) {
+      [reader sendUpdateCheckState];
+    }];
+    [self maybeCheckForUpdate];
+}
+
+- (void)pageShown {
+    _firstPageShown = YES;
+    [self maybeCheckForUpdate];
+}
+
+- (nullable NSString *)pendingUpdateVersion {
+    const auto found = _updateFound != nil ? leanmark::update::ParseVersion(UTF8(_updateFound))
+                                           : std::nullopt;
+    return leanmark::update::ShowsNotice(_updateEnabled, found, UTF8(_updateDismissed))
+               ? _updateFound
+               : nil;
+}
+
+// At most one request a day, and only when the user turned the check on,
+// after the first page is shown, never in a smoke test, and in test mode
+// only against a local --update-check-url. The time is saved before the
+// request starts, so a failed or slow check still counts. NSURLSession runs
+// it off the main thread: an ephemeral session with no cookies, no cache,
+// and no redirect followed, a fixed User-Agent and Accept header, and
+// nothing else. Reading stops once the answer passes kMaximumResponseBytes.
+- (void)maybeCheckForUpdate {
+    if (!_updateRules.mayCheck || !_updateEnabled || !_firstPageShown || _updateStarted ||
+        [self buildVersion] == nil) {
+        return;
+    }
+    const std::int64_t now =
+        _updateNow ? *_updateNow : static_cast<std::int64_t>(std::time(nullptr));
+    if (!leanmark::update::CheckIsDue(now, _updateLastCheck)) {
+        return;
+    }
+    _updateStarted = YES;
+    _updateLastCheck = now;
+    [self saveUpdateValues];
+    NSString *address = _updateEndpoint
+                            ? [NSString stringWithFormat:@"http://127.0.0.1:%u%s",
+                                                         _updateEndpoint->port,
+                                                         _updateEndpoint->path.c_str()]
+                            : @(leanmark::update::kUrl);
+    NSURL *URL = [NSURL URLWithString:address];
+    if (URL == nil) {
+        [self finishUpdateCheck:nil];
+        return;
+    }
+    NSURLSessionConfiguration *configuration =
+        NSURLSessionConfiguration.ephemeralSessionConfiguration;
+    configuration.HTTPCookieAcceptPolicy = NSHTTPCookieAcceptPolicyNever;
+    configuration.HTTPShouldSetCookies = NO;
+    configuration.HTTPCookieStorage = nil;
+    configuration.URLCache = nil;
+    configuration.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    configuration.timeoutIntervalForRequest = leanmark::update::kTimeoutSeconds;
+    configuration.timeoutIntervalForResource = leanmark::update::kTimeoutSeconds;
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:configuration
+                                                          delegate:self
+                                                     delegateQueue:nil];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:URL];
+    [request setValue:@(leanmark::update::kUserAgent) forHTTPHeaderField:@"User-Agent"];
+    [request setValue:@(leanmark::update::kAccept) forHTTPHeaderField:@"Accept"];
+    request.HTTPShouldHandleCookies = NO;
+    NSURLSessionDataTask *task = [session dataTaskWithRequest:request];
+    [task resume];
+    [session finishTasksAndInvalidate];
+}
+
+// Only a 200 answer that says it is no larger than the limit is read.
+- (void)URLSession:(NSURLSession *)session
+              dataTask:(NSURLSessionDataTask *)dataTask
+    didReceiveResponse:(NSURLResponse *)response
+     completionHandler:(void (^)(NSURLSessionResponseDisposition))completionHandler {
+    (void)session;
+    (void)dataTask;
+    const long long limit = static_cast<long long>(leanmark::update::kMaximumResponseBytes);
+    if (![response isKindOfClass:NSHTTPURLResponse.class] ||
+        ((NSHTTPURLResponse *)response).statusCode != 200 ||
+        response.expectedContentLength > limit) {
+        _updateBody = nil;
+        completionHandler(NSURLSessionResponseCancel);
+        return;
+    }
+    _updateBody = [NSMutableData data];
+    completionHandler(NSURLSessionResponseAllow);
+}
+
+// Reading stops, and the answer is dropped, once it passes the limit.
+- (void)URLSession:(NSURLSession *)session
+          dataTask:(NSURLSessionDataTask *)dataTask
+    didReceiveData:(NSData *)data {
+    (void)session;
+    if (_updateBody == nil) {
+        return;
+    }
+    if (_updateBody.length + data.length > leanmark::update::kMaximumResponseBytes) {
+        _updateBody = nil;
+        [dataTask cancel];
+        return;
+    }
+    [_updateBody appendData:data];
+}
+
+- (void)URLSession:(NSURLSession *)session
+                    task:(NSURLSessionTask *)task
+    didCompleteWithError:(NSError *)error {
+    (void)session;
+    (void)task;
+    NSData *body = error == nil && _updateBody != nil ? [_updateBody copy] : nil;
+    _updateBody = nil;
+    __weak LMAppDelegate *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [weakSelf finishUpdateCheck:body];
+    });
+}
+
+// One request, never a second: a redirect is not followed.
+- (void)URLSession:(NSURLSession *)session
+                          task:(NSURLSessionTask *)task
+    willPerformHTTPRedirection:(NSHTTPURLResponse *)response
+                    newRequest:(NSURLRequest *)request
+             completionHandler:(void (^)(NSURLRequest *_Nullable))completionHandler {
+    (void)session;
+    (void)task;
+    (void)response;
+    (void)request;
+    completionHandler(nil);
+}
+
+// Offline, rate limited, an error status, JSON that is not a newer release,
+// or a check the user turned off meanwhile: nothing is shown.
+- (void)finishUpdateCheck:(nullable NSData *)body {
+    NSString *own = [self buildVersion];
+    const auto current = own != nil ? leanmark::update::ParseVersion(UTF8(own)) : std::nullopt;
+    std::optional<leanmark::update::Version> found;
+    if (body != nil && current) {
+        const std::string text(static_cast<const char *>(body.bytes), body.length);
+        found = leanmark::update::NewerRelease(text, *current);
+    }
+    // A check the user turned off while it was in flight keeps nothing.
+    if (!found || !_updateEnabled) {
+        return;
+    }
+    _updateFound = @(leanmark::update::VersionString(*found).c_str());
+    [self forEachReader:^(LMDocumentWindowController *reader) {
+      [reader sendUpdate];
+    }];
+}
+
+// The release page is built from the version this process found; the page
+// only names it.
+- (void)openReleaseForVersion:(NSString *)version {
+    const auto asked = leanmark::update::ParseVersion(UTF8(version));
+    const auto found = _updateFound != nil ? leanmark::update::ParseVersion(UTF8(_updateFound))
+                                           : std::nullopt;
+    if (!found || !asked || !leanmark::update::SameVersion(*asked, *found)) {
+        return;
+    }
+    NSURL *URL = [NSURL URLWithString:@(leanmark::update::ReleaseUrl(*found).c_str())];
+    if (URL != nil) {
+        [NSWorkspace.sharedWorkspace openURL:URL];
+    }
+}
+
+// Dismissing hides that version for good, in every window; a later version
+// shows again.
+- (void)dismissUpdateVersion:(NSString *)version {
+    const auto asked = leanmark::update::ParseVersion(UTF8(version));
+    const auto found = _updateFound != nil ? leanmark::update::ParseVersion(UTF8(_updateFound))
+                                           : std::nullopt;
+    if (!found || !asked || !leanmark::update::SameVersion(*asked, *found)) {
+        return;
+    }
+    _updateDismissed = _updateFound;
+    _updateFound = nil;
+    [self saveUpdateValues];
+    [self forEachReader:^(LMDocumentWindowController *reader) {
+      [reader clearUpdate];
     }];
 }
 

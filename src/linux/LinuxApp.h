@@ -3,12 +3,26 @@
 #include <gtk/gtk.h>
 #include <webkit/webkit.h>
 
+#include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <string_view>
 
 #include "core/MarkdownCore.h"
+#include "core/UpdateCheck.h"
 
 namespace leanmark::linux_host {
+
+// How the update check runs in this process (docs/update-check.md): the
+// test hooks from the command line, inert unless given.
+struct UpdateOptions {
+    bool smokeTest = false;
+    // --update-check-url, --update-check-now, --update-check-store.
+    std::optional<update::LocalEndpoint> endpoint;
+    std::optional<std::int64_t> now;
+    std::optional<std::filesystem::path> store;
+};
 
 class LinuxApp final {
 public:
@@ -17,6 +31,10 @@ public:
         std::filesystem::path initialPath,
         bool smokeTest,
         int* smokeExitCode);
+
+    // Once per process, before the first window: the update check is per
+    // process, so one window's check serves every window.
+    static void ConfigureUpdateCheck(const UpdateOptions& options);
 
     LinuxApp(const LinuxApp&) = delete;
     LinuxApp& operator=(const LinuxApp&) = delete;
@@ -54,6 +72,30 @@ private:
 
     void LoadSettings();
     void SaveSettings() const;
+
+    // The optional update check (docs/update-check.md). Its state is shared
+    // by every window of the process; these act on it.
+    void SendUpdateCheckState();
+    void SendUpdate();
+    static void MaybeCheckForUpdate();
+    static void FinishUpdateCheck(const std::string* body);
+    static void BroadcastUpdateCheckState();
+    static void BroadcastUpdate();
+    void OpenRelease(std::string_view version);
+    static void DismissUpdate(std::string_view version);
+    static void SetUpdateCheck(bool enabled);
+    static void OnUpdateRequest(
+        GTask* task,
+        gpointer source,
+        gpointer data,
+        GCancellable* cancel);
+    static void OnUpdateFinished(
+        GObject* source,
+        GAsyncResult* result,
+        gpointer data);
+
+    // LEANMARK_TEST_SCRIPT: a test hook that runs a script in the page.
+    void RunTestScript();
     std::string ThemeName() const;
     void UpdateTitle();
 

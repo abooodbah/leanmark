@@ -1,15 +1,20 @@
 #include "LinuxApp.h"
 
 #include <gio/gio.h>
+#include <libsoup/soup.h>
 
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <cstdio>
+#include <ctime>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace leanmark::linux_host {
 namespace {
@@ -25,6 +30,12 @@ constexpr std::uint64_t kMaximumImageBytes = 64ull * 1024ull * 1024ull;
 
 #ifndef LEANMARK_INSTALL_ASSETS_DIR
 #define LEANMARK_INSTALL_ASSETS_DIR "/usr/share/leanmark/assets"
+#endif
+
+// The build's version, from package.json through CMake. The settings panel
+// names it, and the update check compares releases with it.
+#ifndef LEANMARK_VERSION
+#define LEANMARK_VERSION ""
 #endif
 
 std::string LowercaseAscii(std::string value) {
@@ -112,6 +123,66 @@ std::filesystem::path AbsolutePath(const std::filesystem::path& path) {
 std::filesystem::path SettingsFilePath() {
     return std::filesystem::path(g_get_user_config_dir()) / "leanmark" /
            "settings.ini";
+}
+
+// The optional update check is per process: GApplication runs every window
+// in one process, so one check serves them all and its notice goes to each
+// window (docs/update-check.md).
+struct UpdateState {
+    // Test mode (core/UpdateCheck.h): whether this launch may check, and
+    // where it keeps the update values.
+    update::LaunchRules rules;
+    bool trace = false;       // a test hook other than a smoke test
+    bool testScript = false;  // LEANMARK_TEST_SCRIPT is set
+    std::optional<update::LocalEndpoint> endpoint;
+    std::optional<std::int64_t> now;
+    std::optional<std::filesystem::path> store;
+    // The saved choice (off unless the user turns it on), when the last
+    // check started, and the version the user dismissed.
+    bool enabled = false;
+    std::int64_t lastCheck = 0;
+    std::string dismissed;
+    // This process: a newer release it found, whether a page has been
+    // shown, and whether its one check has started.
+    std::optional<update::Version> found;
+    bool pageShown = false;
+    bool started = false;
+    std::vector<LinuxApp*> windows;
+};
+
+UpdateState& Updates() {
+    static UpdateState state;
+    return state;
+}
+
+std::optional<update::Version> CurrentVersion() {
+    return update::ParseVersion(LEANMARK_VERSION);
+}
+
+// The key file that holds the update check's values: the user's settings
+// file, or in test mode only the store the test passed with
+// --update-check-store. Empty when they stay in memory.
+std::filesystem::path UpdateStorePath(const std::filesystem::path& userSettings) {
+    const UpdateState& state = Updates();
+    switch (state.rules.values) {
+        case update::UpdateValues::UserSettings:
+            return userSettings;
+        case update::UpdateValues::TestStore:
+            return *state.store;
+        case update::UpdateValues::Memory:
+            break;
+    }
+    return {};
+}
+
+// Under a test hook the host reports the check on standard output, so a
+// test can follow it.
+void TraceUpdate(const std::string& event) {
+    if (!Updates().trace) {
+        return;
+    }
+    std::printf("LEANMARK_UPDATE %s\n", event.c_str());
+    std::fflush(stdout);
 }
 
 bool IsTrustedReaderUri(const char* uri) {
@@ -298,6 +369,8 @@ LinuxApp::LinuxApp(
       smokeExitCode_(smokeExitCode) {}
 
 LinuxApp::~LinuxApp() {
+    auto& windows = Updates().windows;
+    windows.erase(std::remove(windows.begin(), windows.end(), this), windows.end());
     if (reloadTimer_ != 0) {
         g_source_remove(reloadTimer_);
     }
@@ -311,6 +384,7 @@ LinuxApp::~LinuxApp() {
 }
 
 void LinuxApp::Initialize() {
+    Updates().windows.push_back(this);
     LoadSettings();
     window_ = gtk_application_window_new(application_);
     gtk_window_set_default_size(GTK_WINDOW(window_), 1120, 820);
@@ -617,10 +691,48 @@ void LinuxApp::HandleMessage(std::string_view message) {
         SendJson(
             "{\"type\":\"host\",\"copySource\":true,\"tabs\":false,\"zoom\":" +
             std::to_string(std::lround(zoom_ * 100.0)) + ",\"width\":\"" +
-            core::TextWidthName(width_) + "\"}");
+            core::TextWidthName(width_) + "\",\"version\":\"" +
+            core::EscapeJsonString(LEANMARK_VERSION) +
+            "\",\"updateCheck\":{\"available\":true,\"enabled\":" +
+            (Updates().enabled ? "true" : "false") + "}}");
         SendCurrentView();
+        SendUpdate();
         if (smokeTest_) {
             StartSmokeProbe();
+        }
+        if (Updates().testScript) {
+            RunTestScript();
+        }
+        return;
+    }
+    if (message == "page-shown") {
+        // The reader has painted its first document, error, or empty page:
+        // only now may the update check start.
+        if (!Updates().pageShown) {
+            Updates().pageShown = true;
+            TraceUpdate("page-shown");
+        }
+        MaybeCheckForUpdate();
+        return;
+    }
+    if (message == "update-check|on" || message == "update-check|off") {
+        SetUpdateCheck(message == "update-check|on");
+        return;
+    }
+    if (StartsWithInsensitive(message, "open-release|")) {
+        OpenRelease(message.substr(13));
+        return;
+    }
+    if (StartsWithInsensitive(message, "dismiss-update|")) {
+        DismissUpdate(message.substr(15));
+        return;
+    }
+    if (Updates().testScript && StartsWithInsensitive(message, "test|")) {
+        std::printf("LEANMARK_TEST %.*s\n", static_cast<int>(message.size() - 5),
+                    message.data() + 5);
+        std::fflush(stdout);
+        if (message == "test|quit") {
+            g_application_quit(G_APPLICATION(application_));
         }
         return;
     }
@@ -873,7 +985,11 @@ void LinuxApp::SaveSettings() const {
         return;
     }
 
+    // The file also holds the update check's values; keep every group and
+    // key this function does not set.
     GKeyFile* settings = g_key_file_new();
+    g_key_file_load_from_file(
+        settings, settingsPath.c_str(), G_KEY_FILE_KEEP_COMMENTS, nullptr);
     g_key_file_set_string(settings, "Reader", "Theme", ThemeName().c_str());
     g_key_file_set_double(settings, "Reader", "Zoom", zoom_);
     g_key_file_set_string(settings, "Reader", "Width", core::TextWidthName(width_));
@@ -885,6 +1001,270 @@ void LinuxApp::SaveSettings() const {
             settingsPath.c_str(), data, static_cast<gssize>(length), nullptr);
         g_free(data);
     }
+}
+
+// Update check ---------------------------------------------------------------
+
+namespace {
+
+void LoadUpdateValues() {
+    UpdateState& state = Updates();
+    const std::filesystem::path path = UpdateStorePath(SettingsFilePath());
+    if (path.empty()) {
+        return;
+    }
+    GKeyFile* settings = g_key_file_new();
+    if (g_key_file_load_from_file(settings, path.c_str(), G_KEY_FILE_NONE, nullptr)) {
+        // Off unless the file says true.
+        state.enabled = g_key_file_get_boolean(settings, "Updates", "Check", nullptr) == TRUE;
+        state.lastCheck = g_key_file_get_int64(settings, "Updates", "LastCheck", nullptr);
+        if (char* dismissed = g_key_file_get_string(settings, "Updates", "Dismissed", nullptr)) {
+            if (update::ParseVersion(dismissed)) {
+                state.dismissed = dismissed;
+            }
+            g_free(dismissed);
+        }
+    }
+    g_key_file_unref(settings);
+}
+
+void SaveUpdateValues() {
+    const UpdateState& state = Updates();
+    const std::filesystem::path path = UpdateStorePath(SettingsFilePath());
+    if (path.empty() ||
+        g_mkdir_with_parents(path.parent_path().c_str(), 0700) != 0) {
+        return;
+    }
+    GKeyFile* settings = g_key_file_new();
+    g_key_file_load_from_file(settings, path.c_str(), G_KEY_FILE_KEEP_COMMENTS, nullptr);
+    g_key_file_set_boolean(settings, "Updates", "Check", state.enabled ? TRUE : FALSE);
+    g_key_file_set_int64(settings, "Updates", "LastCheck", state.lastCheck);
+    g_key_file_set_string(settings, "Updates", "Dismissed", state.dismissed.c_str());
+    gsize length = 0;
+    char* data = g_key_file_to_data(settings, &length, nullptr);
+    g_key_file_unref(settings);
+    if (data != nullptr) {
+        g_file_set_contents(path.c_str(), data, static_cast<gssize>(length), nullptr);
+        g_free(data);
+    }
+}
+
+}  // namespace
+
+void LinuxApp::ConfigureUpdateCheck(const UpdateOptions& options) {
+    UpdateState& state = Updates();
+    const char* script = g_getenv("LEANMARK_TEST_SCRIPT");
+    state.testScript = script != nullptr && script[0] != '\0';
+    const bool updateHook =
+        options.endpoint.has_value() || options.now.has_value() || options.store.has_value();
+    state.trace = state.testScript || updateHook;
+    // Test mode: a smoke test or any test hook (core/UpdateCheck.h).
+    state.rules = update::RulesForLaunch(options.smokeTest, state.testScript || updateHook,
+                                         options.endpoint.has_value(), options.store.has_value());
+    state.endpoint = options.endpoint;
+    state.now = options.now;
+    state.store = options.store;
+    LoadUpdateValues();
+}
+
+void LinuxApp::SendUpdateCheckState() {
+    if (webView_ == nullptr || !readerReady_) {
+        return;
+    }
+    SendJson(std::string("{\"type\":\"updateCheck\",\"available\":true,\"enabled\":") +
+             (Updates().enabled ? "true" : "false") + "}");
+}
+
+void LinuxApp::SendUpdate() {
+    const UpdateState& state = Updates();
+    if (webView_ == nullptr || !readerReady_ ||
+        !update::ShowsNotice(state.enabled, state.found, state.dismissed)) {
+        return;
+    }
+    // The .deb and a build from source show the release page button.
+    SendJson(update::UpdateMessageJson(*state.found, update::InstallSource::Unknown));
+}
+
+void LinuxApp::BroadcastUpdateCheckState() {
+    for (LinuxApp* window : Updates().windows) {
+        window->SendUpdateCheckState();
+    }
+}
+
+void LinuxApp::BroadcastUpdate() {
+    for (LinuxApp* window : Updates().windows) {
+        window->SendUpdate();
+    }
+}
+
+// The choice is the same in every window. Turned off, the check shows
+// nothing, not even a release it found earlier in this session.
+void LinuxApp::SetUpdateCheck(bool enabled) {
+    UpdateState& state = Updates();
+    state.enabled = enabled;
+    if (!enabled) {
+        state.found.reset();
+    }
+    SaveUpdateValues();
+    BroadcastUpdateCheckState();
+    MaybeCheckForUpdate();
+}
+
+// At most one request a day, and only when the user turned the check on,
+// after the first page is shown, never in a smoke test, and in test mode
+// only against a local --update-check-url. The time is saved before the
+// request starts, so a failed or slow check still counts. The request runs
+// on a worker thread; the answer comes back on the main loop.
+void LinuxApp::MaybeCheckForUpdate() {
+    UpdateState& state = Updates();
+    if (!state.rules.mayCheck || !state.enabled || !state.pageShown || state.started ||
+        !CurrentVersion()) {
+        return;
+    }
+    const std::int64_t now =
+        state.now ? *state.now : static_cast<std::int64_t>(std::time(nullptr));
+    if (!update::CheckIsDue(now, state.lastCheck)) {
+        return;
+    }
+    state.started = true;
+    state.lastCheck = now;
+    SaveUpdateValues();
+    TraceUpdate("started");
+    auto* url = new std::string(
+        state.endpoint ? "http://127.0.0.1:" + std::to_string(state.endpoint->port) +
+                             state.endpoint->path
+                       : std::string(update::kUrl));
+    GTask* task = g_task_new(nullptr, nullptr, OnUpdateFinished, nullptr);
+    g_task_set_task_data(task, url, [](gpointer data) {
+        delete static_cast<std::string*>(data);
+    });
+    g_task_run_in_thread(task, OnUpdateRequest);
+    g_object_unref(task);
+}
+
+// Runs on a worker thread. libsoup, the HTTP library WebKitGTK already
+// loads, sends one GET with a fixed User-Agent and Accept header: no cookie
+// jar, no cache, no redirect followed. Reading stops once the answer passes
+// kMaximumResponseBytes, and such an answer is dropped.
+void LinuxApp::OnUpdateRequest(GTask* task, gpointer, gpointer data, GCancellable*) {
+    const auto* url = static_cast<const std::string*>(data);
+    SoupSession* session = soup_session_new_with_options(
+        "user-agent", update::kUserAgent, "timeout", update::kTimeoutSeconds, nullptr);
+    SoupMessage* message = soup_message_new("GET", url->c_str());
+    std::string* body = nullptr;
+    if (message != nullptr) {
+        soup_message_add_flags(message, SOUP_MESSAGE_NO_REDIRECT);
+        soup_message_headers_replace(
+            soup_message_get_request_headers(message), "Accept", update::kAccept);
+        GError* error = nullptr;
+        GInputStream* stream = soup_session_send(session, message, nullptr, &error);
+        if (stream != nullptr && soup_message_get_status(message) == SOUP_STATUS_OK) {
+            auto text = std::make_unique<std::string>();
+            char buffer[16384];
+            bool complete = false;
+            for (;;) {
+                const gssize read =
+                    g_input_stream_read(stream, buffer, sizeof(buffer), nullptr, &error);
+                if (read <= 0) {
+                    complete = read == 0;
+                    break;
+                }
+                if (text->size() + static_cast<std::size_t>(read) >
+                    update::kMaximumResponseBytes) {
+                    break;
+                }
+                text->append(buffer, static_cast<std::size_t>(read));
+            }
+            if (complete) {
+                body = text.release();
+            }
+        }
+        if (stream != nullptr) {
+            g_input_stream_close(stream, nullptr, nullptr);
+            g_object_unref(stream);
+        }
+        g_clear_error(&error);
+        g_object_unref(message);
+    }
+    g_object_unref(session);
+    g_task_return_pointer(task, body, [](gpointer value) {
+        delete static_cast<std::string*>(value);
+    });
+}
+
+void LinuxApp::OnUpdateFinished(GObject*, GAsyncResult* result, gpointer) {
+    std::unique_ptr<std::string> body(
+        static_cast<std::string*>(g_task_propagate_pointer(G_TASK(result), nullptr)));
+    FinishUpdateCheck(body.get());
+}
+
+// Offline, rate limited, an error status, JSON that is not a newer release,
+// or a check the user turned off meanwhile: nothing is shown.
+void LinuxApp::FinishUpdateCheck(const std::string* body) {
+    UpdateState& state = Updates();
+    const auto current = CurrentVersion();
+    const auto found =
+        body != nullptr && current ? update::NewerRelease(*body, *current) : std::nullopt;
+    TraceUpdate("finished found=" + (found ? update::VersionString(*found) : std::string("none")));
+    // A check the user turned off while it was in flight keeps nothing.
+    if (!found || !state.enabled) {
+        return;
+    }
+    state.found = found;
+    BroadcastUpdate();
+}
+
+// The release page is built from the version this process found; the page
+// only names it.
+void LinuxApp::OpenRelease(std::string_view version) {
+    const UpdateState& state = Updates();
+    const auto asked = update::ParseVersion(version);
+    if (!state.found || !asked || !update::SameVersion(*asked, *state.found)) {
+        return;
+    }
+    GError* error = nullptr;
+    if (!g_app_info_launch_default_for_uri(
+            update::ReleaseUrl(*state.found).c_str(), nullptr, &error)) {
+        g_clear_error(&error);
+        SendStatus("Linux could not open that link.", "error");
+    }
+}
+
+// Dismissing hides that version for good, in every window; a later version
+// shows again.
+void LinuxApp::DismissUpdate(std::string_view version) {
+    UpdateState& state = Updates();
+    const auto asked = update::ParseVersion(version);
+    if (!state.found || !asked || !update::SameVersion(*asked, *state.found)) {
+        return;
+    }
+    state.dismissed = update::VersionString(*state.found);
+    state.found.reset();
+    SaveUpdateValues();
+    for (LinuxApp* window : state.windows) {
+        if (window->webView_ != nullptr && window->readerReady_) {
+            window->SendJson("{\"type\":\"update\",\"version\":\"\"}");
+        }
+    }
+}
+
+// LEANMARK_TEST_SCRIPT names a script the host runs in the page after each
+// "ready". A test hook, inert unless set: it lets tests/linux/
+// linux_update_check.py press the page's buttons. The script reports back
+// with "test|..." messages, which the host prints as LEANMARK_TEST lines.
+void LinuxApp::RunTestScript() {
+    const char* path = g_getenv("LEANMARK_TEST_SCRIPT");
+    char* contents = nullptr;
+    gsize length = 0;
+    if (path == nullptr || !g_file_get_contents(path, &contents, &length, nullptr)) {
+        std::printf("LEANMARK_TEST script-unreadable\n");
+        std::fflush(stdout);
+        return;
+    }
+    webkit_web_view_evaluate_javascript(
+        webView_, contents, static_cast<gssize>(length), nullptr, kReaderUrl, nullptr,
+        nullptr, nullptr);
+    g_free(contents);
 }
 
 std::string LinuxApp::ThemeName() const {
