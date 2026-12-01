@@ -1014,7 +1014,9 @@ void LinuxApp::SaveSettings() const {
 namespace {
 
 // Reads the update values from the store. The check is off unless the file
-// says true. False when the file cannot be read.
+// says true: a store that is gone or cannot be read reads as off, as a
+// missing value does on Windows, even when this process read "on" before.
+// False when the file cannot be read.
 bool ReadUpdateValues(bool includeDismissed) {
     UpdateState& state = Updates();
     const std::filesystem::path path = UpdateStorePath(SettingsFilePath());
@@ -1024,7 +1026,10 @@ bool ReadUpdateValues(bool includeDismissed) {
     GKeyFile* settings = g_key_file_new();
     const bool loaded =
         g_key_file_load_from_file(settings, path.c_str(), G_KEY_FILE_NONE, nullptr) == TRUE;
-    if (loaded) {
+    if (!loaded) {
+        state.enabled = false;
+        state.lastCheck = 0;
+    } else {
         state.enabled = g_key_file_get_boolean(settings, "Updates", "Check", nullptr) == TRUE;
         state.lastCheck = g_key_file_get_int64(settings, "Updates", "LastCheck", nullptr);
         char* dismissed = includeDismissed
@@ -1144,7 +1149,11 @@ void LinuxApp::SetUpdateCheck(bool enabled) {
         state.found.reset();
         ++state.generation;
     }
-    SaveUpdateCheck();
+    if (!SaveUpdateCheck()) {
+        // Not saved: the box shows the stored choice, which is what the
+        // next launch will do.
+        ReadUpdateValues(false);
+    }
     BroadcastUpdateCheckState();
     MaybeCheckForUpdate();
 }

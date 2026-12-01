@@ -500,8 +500,11 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
         _updateFound = nil;
         ++_updateGeneration;
     }
-    [self saveUpdateValue:@(enabled) forKey:LMUpdateCheckKey];
-    // Every window shows the same choice.
+    if (![self saveUpdateValue:@(enabled) forKey:LMUpdateCheckKey]) {
+        [self readUpdateValues:NO];
+    }
+    // Every window shows the same choice: when it could not be saved, the
+    // stored one, which is what the next launch will do.
     [self forEachReader:^(LMDocumentWindowController *reader) {
       [reader sendUpdateCheckState];
     }];

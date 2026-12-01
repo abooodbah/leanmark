@@ -2188,7 +2188,13 @@ void LeanMarkApp::SetUpdateCheck(bool enabled) {
         updateFound_.reset();
         ++updateGeneration_;
     }
-    SaveUpdateCheck();
+    if (!SaveUpdateCheck()) {
+        // Not saved: the box shows the stored choice, which is what the
+        // next launch will do.
+        ReadUpdateValues(false);
+        PostJson(std::string("{\"type\":\"updateCheck\",\"available\":true,\"enabled\":") +
+                 (updateEnabled_ ? "true" : "false") + "}");
+    }
     MaybeCheckForUpdate();
 }
 
