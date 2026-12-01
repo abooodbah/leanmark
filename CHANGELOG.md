@@ -15,7 +15,8 @@ versioning.
   exists, a quiet line under the toolbar says so, with a button that opens
   its release page or, for a winget, Scoop, or Chocolatey install, the
   command that updates it. Being offline or rate limited shows nothing.
-  Nothing is downloaded or installed. The Microsoft Store edition has no
+  Nothing is downloaded or installed. A LeanMark left open does not check
+  again until it is started again. The Microsoft Store edition has no
   update check. [docs/update-check.md](docs/update-check.md) describes it.
 
 ### Changed

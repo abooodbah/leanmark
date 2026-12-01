@@ -17,20 +17,24 @@ places where LeanMark differs are listed at the end.
   included.
 - Settings has an Updates group with one tick box, "Check for a new version
   once a day", unticked by default, and a note: "LeanMark asks GitHub for the
-  number of its latest release and sends nothing else. Off unless you turn
-  it on." The group is not there in a Store install.
+  number of its latest release. GitHub sees your IP address; nothing else is
+  sent. Off unless you turn it on." The group is not there in a Store
+  install.
 - When the check finds a newer release, a quiet line under the toolbar says
   "Version X is available." with a button, "Open the release page", and a
   dismiss button. The line takes no focus and is announced once through the
   polite live region. Nothing is downloaded or installed.
 - A copy installed by winget, Scoop or Chocolatey shows the command that
   updates it instead of the button, when the host can tell the source for
-  certain (see below). Otherwise it shows the button.
+  certain (see below), introduced as "When your package manager has this
+  version, run:", because a package manager can get a release some days
+  after GitHub. Otherwise it shows the button.
 - Dismissing hides that version for good; a later version shows again. On
   Linux and macOS, where each document has its own window, dismissing in one
   window hides the line in every window.
 - Turning the check off hides the line. A check still in flight when the
-  user turns it off shows nothing and keeps nothing, and turning the check
+  user turns it off shows nothing and keeps nothing, even when the user
+  turns the check on again before the answer comes, and turning the check
   on again in the same session does not bring that answer back.
 - Being offline, rate limited, or given an answer that is not a newer
   release shows nothing and never blocks the app.
@@ -54,8 +58,18 @@ LeanDoc's wording (`assets/reader.js`, checked by
 - At most once a day: the host saves the time a check starts
   (`UpdateCheckLast`, `LastCheck`, `LeanMarkUpdateCheckLast`, seconds since
   1970) before it sends the request, and starts another only 24 hours later.
-  A clock set back by more than a day makes a check due again, so a wrong
-  date cannot stop the check for good. Each process checks at most once.
+  When the time cannot be saved (a read-only store, a full disk, a denied
+  registry write), there is no check. A clock set back by more than a day
+  makes a check due again, so a wrong date cannot stop the check for good.
+- Each process checks at most once: a LeanMark left open for days does not
+  check again; the next launch does.
+- Just before deciding, the host reads the choice and the time again from
+  the store, so another LeanMark process that turned the check off or
+  checked today is heeded. Each value is written alone, when it changes
+  (the choice when the box is ticked or unticked, the time when a check
+  starts, the version when it is dismissed), and the general settings save
+  never writes them, so a process cannot put back a value another process
+  changed.
 - Never in a smoke test (`--smoke-test` on Linux and macOS), and never in a
   Store install.
 - Never in test mode (below) unless `--update-check-url` points the launch
@@ -75,7 +89,9 @@ one that is not valid. In test mode:
   dismissed version) are never read from or written to the user's own
   settings. They come from and go to the test store named by
   `--update-check-store`, or stay in memory, starting with the check off,
-  when no store is given;
+  when no store is given. Every Windows test launch passes a store:
+  `Start-LeanMarkProcess` adds one when a test gives none, and
+  `Test-DownloadedInstall.ps1` passes its own;
 - a check runs only when `--update-check-url` names
   `http://127.0.0.1:PORT/PATH`; a smoke test never checks.
 
@@ -123,7 +139,14 @@ All three:
 - follow no redirect (`WINHTTP_DISABLE_REDIRECTS`;
   `SOUP_MESSAGE_NO_REDIRECT`; the session delegate answers a redirect with
   `nil`), so a check is one request and never a second;
-- give up after 30 seconds (`update::kTimeoutSeconds`);
+- give up 30 seconds after the request starts, whatever the stage
+  (`update::kTimeoutSeconds`): a total deadline, not an idle time-out
+  (WinHTTP's time-outs shrink to what is left before each step; on Linux a
+  timer cancels the request; on macOS `timeoutIntervalForResource`);
+- never log on with the user's credentials
+  (`WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH`), and send a fixed
+  `Accept-Language: en` on macOS, whose stack would otherwise send the
+  user's preferred languages;
 - read only a 200 answer, and stop reading once it passes 1 MiB
   (`update::kMaximumResponseBytes`), dropping it; `update::NewerRelease`
   drops an answer over the limit too.
@@ -154,11 +177,17 @@ version it found itself.
 
 Only the Windows host tells install sources apart (`update::ClassifyWindowsInstall`):
 
+At start-up the host asks only for the package identity, to know whether
+this is a Store install. The other sources are probed (environment
+variables and the package managers' own files) only when a notice is about
+to be shown.
+
 | Source | How it is told | Shown |
 | --- | --- | --- |
 | Microsoft Store (MSIX) | The process has a package identity (`GetCurrentPackageFullName` answers 0 or `ERROR_INSUFFICIENT_BUFFER`) | No check at all: no setting, no request, and no update values read or saved; the version line stays |
-| winget | The executable is under `...\WinGet\Packages\abooodbah.LeanMark_<source>\` | `winget upgrade abooodbah.LeanMark` |
-| Scoop | The executable is under `<scoop root>\apps\leanmark\` (`%SCOOP%` or `%USERPROFILE%\scoop`, and `%SCOOP_GLOBAL%` or `%ProgramData%\scoop`) and Scoop's `manifest.json` sits beside it (the bucket's manifest extracts the ZIP's folder, so it does) | `scoop update leanmark` |
+| winget | The executable is under `%LOCALAPPDATA%\Microsoft\WinGet\Packages\abooodbah.LeanMark_<source>\` or `%ProgramFiles%\WinGet\Packages\abooodbah.LeanMark_<source>\`; the folder name elsewhere does not count | `winget upgrade abooodbah.LeanMark` |
+| Scoop | The executable is under `<scoop root>\apps\leanmark\` (`%SCOOP%` or `%USERPROFILE%\scoop`) and Scoop's `manifest.json` sits beside it (the bucket's manifest extracts the ZIP's folder, so it does) | `scoop update leanmark` |
+| Scoop, global | The same under `%SCOOP_GLOBAL%` or `%ProgramData%\scoop` | `scoop update leanmark -g` |
 | Chocolatey | The executable is under `%ChocolateyInstall%\lib\leanmark\` and `leanmark.nupkg` is there | `choco upgrade leanmark -y` |
 | Anything else (the ZIP, `install.ps1`) | | The release page button |
 
@@ -190,9 +219,20 @@ test mode:
   `A-Z a-z 0-9 . _ -` (on macOS never the app's own bundle identifier); on
   Linux an absolute path to a key file with an `[Updates]` group (`Check`,
   `LastCheck`, `Dismissed`). The values have the same names as in the
-  user's settings. The Linux host refuses to start with another value; the
-  Windows and macOS hosts ignore it, and the launch keeps the values in
-  memory.
+  user's settings. The Linux host refuses to start with another value, with
+  the user's own `settings.ini`, or with an existing file that is not a key
+  file; the Windows and macOS hosts ignore a value that is not a name, and
+  the launch keeps the values in memory.
+
+Any `--update-check-*` argument, valid or not, puts the launch in test mode;
+on macOS so does a `--smoke-test` without a document. The Linux host refuses
+to start with a mistyped hook. On macOS the values are read from the app's
+own persistent domain (or the test suite's), never from launch arguments
+such as `-LeanMarkUpdateCheck YES`.
+
+On Windows the request's worker thread never touches the window object: it
+puts the answer in a result shared with the window, guarded by a mutex,
+and the message it posts only signals.
 
 On Linux, `LEANMARK_TEST_SCRIPT=FILE` runs the script in FILE in each page
 after it is ready, and prints the page's `test|...` messages as
@@ -220,14 +260,19 @@ No test contacts GitHub.
   403, 429, an answer over 1 MiB, a redirect and no server show nothing and
   leave the document shown; a 64 MiB answer is not read past the first MiB
   or so; a check turned off while its answer is on the way shows nothing,
-  and turning it on again brings nothing back; a launch without a document
+  and turning it on again brings nothing back, also when it is turned off
+  and on again before the answer comes; a launch without a document
   checks after its empty page; the release page button opens only the
   address the host built; two windows make one request, both show the line,
   and dismissing in one clears the other; a smoke test never checks; a
   launch with test hooks but no test address does not check, and without a
-  store starts with the check off whatever the user's settings say; and at
-  the end the user's own `[Updates]` values in `settings.ini` are exactly as
-  they were. CTest runs it as `leanmark-linux-update-check`.
+  store starts with the check off whatever the user's settings say; the
+  user's `settings.ini` and a file that is not a key file are refused as
+  test stores; dismissing keeps a choice another process saved meanwhile;
+  the time another process saved is read again before deciding; a store
+  whose time cannot be saved makes no request; and at the end the user's
+  own `[Updates]` values in `settings.ini` are exactly as they were. CTest
+  runs it as `leanmark-linux-update-check`.
 - `tests/Test-UpdateCheck.ps1` (Windows CI): with an empty test store the
   check is off, no request is made, LeanMark.exe has no TCP connection, and
   `winhttp.dll` is never loaded; then a test store with the check on,
@@ -235,10 +280,12 @@ No test contacts GitHub.
   at the first launch, where the page (read through the DevTools test hook)
   names the version and shows the line with the release page button, and
   dismissing it is saved in the test store; none an hour later; one a day
-  later; only the fixed User-Agent and Accept header and no cookie; no
+  later; exactly the fixed User-Agent and Accept header plus WinHTTP's Host
+  and Connection, and nothing else; no
   connection from LeanMark.exe to any other address; `winhttp.dll` loaded
-  only in the two launches that checked; the DevTools hook alone runs no
-  check and shows the setting off; and the user's own update values under
+  only in the two launches that checked; the DevTools hook without a test
+  address runs no check and shows the setting off; and the user's own
+  update values under
   `HKCU\Software\LeanMark` are exactly as before the run.
 - `tests/Test-LeanMark.ps1` (Windows CI, static): WinHTTP delay-loaded in
   both configurations, no cookie and no redirect, the 1 MiB limit, the time
