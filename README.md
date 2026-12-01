@@ -508,9 +508,9 @@ Scoop, or Chocolatey install, shows the command that updates it.
 Store edition has no update check: the Store updates it.
 
 On Windows, the page is drawn by Microsoft's WebView2 runtime, which can
-contact Microsoft services on its own. On one Windows 11 PC with a work account added to Windows, the runtime
-held two connections to Microsoft 365 (`substrate.office.com`, port 443) while
-LeanMark 0.3.0 was open. Chromium's network log from that launch recorded no
+contact Microsoft services on its own. On one Windows 11 PC with a work
+account added to Windows, the runtime held two connections to Microsoft 365
+(`substrate.office.com`, port 443) while LeanMark 0.3.0 was open. Chromium's network log from that launch recorded no
 request other than LeanMark's local reader page and Windows proxy
 auto-detection (WPAD) lookups, so the connections do not come from the document
 or the reader. They also appeared with a new, empty WebView2 profile. Other PCs
