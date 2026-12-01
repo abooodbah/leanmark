@@ -182,6 +182,50 @@ def main() -> int:
         "documentBaseUrl",
     ], "shared WebKit reader bridge")
 
+    # The optional update check (docs/update-check.md): the version line from
+    # the bundle, an ephemeral session made only when a check runs, no
+    # cookies, cache or redirects, an answer capped at 1 MiB, test mode kept
+    # out of the user's defaults, and a late answer dropped.
+    delegate = (mac / "src" / "LMAppDelegate.mm").read_text("utf-8")
+    contains_all(delegate, [
+        'infoDictionary[@"CFBundleShortVersionString"]',
+        "leanmark::update::RulesForLaunch(_smokeTesting, _updateTestHook",
+        "initWithSuiteName:_updateStoreName",
+        "TestStoreKind::Name, UTF8(ownIdentifier)",
+        "NSURLSessionConfiguration.ephemeralSessionConfiguration",
+        "HTTPCookieAcceptPolicyNever",
+        "configuration.HTTPCookieStorage = nil",
+        "configuration.URLCache = nil",
+        "request.HTTPShouldHandleCookies = NO",
+        "@(leanmark::update::kUserAgent)",
+        "leanmark::update::kMaximumResponseBytes",
+        "NSURLSessionResponseCancel",
+        "willPerformHTTPRedirection",
+        "completionHandler(nil);",
+        "if (!found || !_updateEnabled)",
+        "leanmark::update::ShowsNotice(",
+        "leanmark::update::ReleaseUrl(*found)",
+        "!_updateRules.mayCheck",
+        "[self saveUpdateValues];\n    NSString *address",
+    ], "update check")
+    require(delegate.find("_updateLastCheck = now;") < delegate.find("dataTaskWithRequest"),
+            "the time of a check is saved before its request")
+    check_start = delegate.find("- (void)maybeCheckForUpdate {")
+    check_end = delegate.find("didReceiveResponse:", check_start)
+    session_at = delegate.find("sessionWithConfiguration:")
+    require(delegate.count("sessionWithConfiguration:") == 1 and
+            check_start < session_at < check_end,
+            "the session is made only in maybeCheckForUpdate, when a check runs")
+    contains_all(window, [
+        '[command isEqualToString:@"page-shown"]',
+        '@"updateCheck" : @{@"available" : @YES',
+        '@"version" : [Delegate() buildVersion]',
+        '[command hasPrefix:@"open-release|"]',
+        '[command hasPrefix:@"dismiss-update|"]',
+    ], "update check messages")
+    require("connect-src 'none'" in reader_html,
+            "the reader page makes no request of its own")
+
     print("LeanMark macOS static checks: PASS")
     return 0
 

@@ -189,6 +189,20 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
           "LEANMARK_ASSETS_DIR=${LEANMARK_RUNTIME_ASSETS};WEBKIT_DISABLE_COMPOSITING_MODE=1"
         TIMEOUT 90)
 
+      # The optional update check on the real host against a fake server on
+      # 127.0.0.1, with the clock injected and a test store, so it never
+      # contacts GitHub or touches the user's settings (docs/update-check.md).
+      find_program(LEANMARK_PYTHON_EXECUTABLE NAMES python3 REQUIRED)
+      add_test(
+        NAME leanmark-linux-update-check
+        COMMAND "${LEANMARK_XVFB_RUN_EXECUTABLE}" -a
+                "${LEANMARK_PYTHON_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/linux/linux_update_check.py"
+                "$<TARGET_FILE:leanmark>" "${LEANMARK_RUNTIME_ASSETS}")
+      set_tests_properties(leanmark-linux-update-check PROPERTIES
+        ENVIRONMENT "WEBKIT_DISABLE_COMPOSITING_MODE=1"
+        TIMEOUT 300)
+
       find_program(LEANMARK_BROWSER_EXECUTABLE
         NAMES google-chrome google-chrome-stable chromium chromium-browser
               microsoft-edge)

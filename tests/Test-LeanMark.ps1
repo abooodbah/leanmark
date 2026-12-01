@@ -166,6 +166,36 @@ function Test-StaticInvariants {
     Assert-Match $app 'Absolute local links are blocked for safety' 'Absolute local links must remain blocked.'
     Write-TestPass 'native WebView2 origin, navigation, permission, download, and link guards'
 
+    # The optional update check (docs/update-check.md): WinHTTP delay-loaded,
+    # one request with no cookie and no redirect, read up to 1 MiB, the time
+    # saved before the request, no check or user values in test mode, none
+    # at all in a Store install, a late answer dropped, and the version line
+    # read from the executable's own version resource.
+    $project = Read-TextFile (Join-Path $repoRoot 'src\LeanMark.vcxproj')
+    Assert-Equal ([regex]::Matches($project, '<DelayLoadDLLs>winhttp\.dll;%\(DelayLoadDLLs\)</DelayLoadDLLs>').Count) 2 'winhttp.dll must be delay-loaded in both configurations.'
+    Assert-Equal ([regex]::Matches($project, 'winhttp\.lib;delayimp\.lib;').Count) 2 'WinHTTP must link through the delay-load helper in both configurations.'
+    foreach ($guard in @(
+        'WINHTTP_DISABLE_COOKIES \| WINHTTP_DISABLE_REDIRECTS',
+        'WinHttpOpen\(userAgent\.c_str\(\)',
+        'update::kMaximumResponseBytes',
+        'status == HTTP_STATUS_OK',
+        'std::thread\(\[window, endpoint\]',
+        'RulesForLaunch\(\s*false, testHook',
+        'LEANMARK_TEST_DEVTOOLS_PORT"\)\.empty\(\) \|\| updateOptions\.testHook',
+        'kUpdateTestStoreRoot\[\] = L"Software\\\\LeanMark-tests"',
+        'if \(!found \|\| !updateEnabled_\)',
+        'leanmark::update::ShowsNotice\(updateEnabled_, updateFound_, updateDismissed_\)',
+        'FindResourceW\(nullptr, MAKEINTRESOURCEW\(1\), RT_VERSION\)',
+        'GetCurrentPackageFullName\(&length, nullptr\)',
+        'leanmark::update::ReleaseUrl\(\*updateFound_\)'
+    )) { Assert-Match $app $guard "Update check guard is missing: $guard" }
+    Assert-NotMatch $app 'GetFileVersionInfo|VerQueryValue' 'The version line must not load version.dll.'
+    Assert-True ($app.IndexOf('updateLastCheck_ = now;') -lt $app.IndexOf('std::thread([window, endpoint]')) 'The time of a check must be saved before its request starts.'
+    Assert-Match $app '(?s)if \(leanmark::update::CheckAvailable\(installSource_\)\) \{\s*host \+= ",\\"updateCheck' 'A Store install must not be offered the update check.'
+    Assert-Match $app '(?s)void LeanMarkApp::WriteUpdateValues\(HKEY key\) const \{\s*if \(!leanmark::update::CheckAvailable\(installSource_\)\)' 'A Store install must not save update values.'
+    Assert-Match $main 'rfind\(L"--update-check-", 0\) == 0\) \{\s*update\.testHook = true;' 'Every --update-check-* argument must put the launch in test mode.'
+    Write-TestPass 'optional update check: delay-loaded WinHTTP, one bounded request, test mode, no Store check'
+
     Assert-Match $main 'CommandLineToArgvW' 'Windows command lines must use the system parser.'
     Assert-Match $main 'argument\s*==\s*L"--"' 'The option terminator must be supported for dash-prefixed file names.'
     Assert-NotMatch $main 'CreateProcessW' 'Extra documents must open as tabs, not as more reader processes.'

@@ -161,7 +161,10 @@ function Get-LeanMarkProcessTreeIds {
 function Start-LeanMarkProcess {
     param(
         [Parameter(Mandatory = $true)][string]$ExePath,
-        [Parameter(Mandatory = $true)][string[]]$DocumentPaths
+        [Parameter(Mandatory = $true)][string[]]$DocumentPaths,
+        # Options placed before the documents' --, such as the update check's
+        # test hooks. Each must be one argument without spaces or quotes.
+        [string[]]$Arguments = @()
     )
     $resolvedExe = [System.IO.Path]::GetFullPath($ExePath)
     Assert-True (Test-Path -LiteralPath $resolvedExe -PathType Leaf) "LeanMark executable is missing: $resolvedExe"
@@ -174,7 +177,10 @@ function Start-LeanMarkProcess {
     })
     $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
     $startInfo.FileName = $resolvedExe
-    $startInfo.Arguments = '-- ' + ($quotedDocuments -join ' ')
+    foreach ($argument in $Arguments) {
+        Assert-True ($argument -notmatch '[\s"]') "A test argument unexpectedly contains a space or a quote: $argument"
+    }
+    $startInfo.Arguments = ((@($Arguments) + '--') -join ' ') + ' ' + ($quotedDocuments -join ' ')
     $startInfo.UseShellExecute = $false
     $startInfo.WorkingDirectory = Split-Path -Parent $resolvedExe
     $process = [System.Diagnostics.Process]::Start($startInfo)
