@@ -29,7 +29,8 @@ constexpr const char* kAccept = "application/vnd.github+json";
 constexpr std::int64_t kIntervalSeconds = 24 * 60 * 60;
 // A larger answer is not read.
 constexpr std::size_t kMaximumResponseBytes = 1024 * 1024;
-// A request that has not finished by then is given up.
+// A request that has not finished by then, counted from its start, is given
+// up: a total deadline, not an idle time-out.
 constexpr unsigned kTimeoutSeconds = 30;
 
 struct Version {
@@ -168,7 +169,7 @@ inline std::optional<Version> NewerRelease(std::string_view body, const Version&
 // Where LeanMark was installed from, as far as it can be told for certain.
 // Only the Store, winget, Scoop, and Chocolatey are told apart; anything
 // else (the ZIP, install.ps1, the .deb, the macOS ZIP, Homebrew) is Unknown.
-enum class InstallSource { Unknown, Store, Winget, Scoop, Chocolatey };
+enum class InstallSource { Unknown, Store, Winget, Scoop, ScoopGlobal, Chocolatey };
 
 // In a Store (MSIX) install the check does not exist: no setting and no
 // request. The Store updates the app.
@@ -184,6 +185,8 @@ inline const char* UpgradeCommand(InstallSource source) {
             return "winget upgrade abooodbah.LeanMark";
         case InstallSource::Scoop:
             return "scoop update leanmark";
+        case InstallSource::ScoopGlobal:
+            return "scoop update leanmark -g";
         case InstallSource::Chocolatey:
             return "choco upgrade leanmark -y";
         default:
@@ -211,12 +214,14 @@ inline bool StartsWith(std::string_view text, std::string_view prefix) {
 }
 
 // What the Windows host knows about where its executable came from: the
-// executable's full path (UTF-8), the Chocolatey and Scoop roots from the
-// environment (empty when unset), whether those package managers' own
-// marker files exist, and whether the process has a package identity.
+// executable's full path (UTF-8), winget's, Chocolatey's and Scoop's roots
+// from the environment (empty when unset), whether those package managers'
+// own marker files exist, and whether the process has a package identity.
 struct WindowsInstall {
     bool packaged = false;
     std::string executable;
+    std::string localAppData;            // %LOCALAPPDATA%
+    std::string programFiles;            // %ProgramFiles%
     std::string chocolateyRoot;          // %ChocolateyInstall%
     bool chocolateyPackageFile = false;  // <root>\lib\leanmark\leanmark.nupkg exists
     std::string scoopRoot;               // %SCOOP%, or %USERPROFILE%\scoop
@@ -224,8 +229,9 @@ struct WindowsInstall {
     bool scoopManifestFile = false;      // Scoop's manifest.json exists beside the executable
 };
 
-// The executable's folder under <root>\apps\leanmark\, as Scoop installs it.
-inline bool UnderScoopApp(std::string_view executable, std::string_view root) {
+// Whether `executable` is under `root`\`below`, compared as Windows does.
+inline bool UnderFolder(std::string_view executable, std::string_view root,
+                        std::string_view below) {
     if (root.empty()) {
         return false;
     }
@@ -233,7 +239,12 @@ inline bool UnderScoopApp(std::string_view executable, std::string_view root) {
     if (prefix.back() != '\\') {
         prefix += '\\';
     }
-    return StartsWith(FoldWindowsPath(executable), prefix + "apps\\leanmark\\");
+    return StartsWith(FoldWindowsPath(executable), prefix + FoldWindowsPath(below));
+}
+
+// The executable's folder under <root>\apps\leanmark\, as Scoop installs it.
+inline bool UnderScoopApp(std::string_view executable, std::string_view root) {
+    return UnderFolder(executable, root, "apps\\leanmark\\");
 }
 
 inline InstallSource ClassifyWindowsInstall(const WindowsInstall& install) {
@@ -241,8 +252,14 @@ inline InstallSource ClassifyWindowsInstall(const WindowsInstall& install) {
         return InstallSource::Store;
     }
     const std::string executable = FoldWindowsPath(install.executable);
-    // winget extracts a portable ZIP to ...\WinGet\Packages\<id>_<source>\.
-    if (executable.find("\\winget\\packages\\abooodbah.leanmark_") != std::string::npos) {
+    // winget extracts a portable ZIP to
+    // %LOCALAPPDATA%\Microsoft\WinGet\Packages\<id>_<source>, or to
+    // %ProgramFiles%\WinGet\Packages\<id>_<source> for a machine-wide
+    // install; the folder name elsewhere in a path is not enough.
+    if (UnderFolder(install.executable, install.localAppData,
+                    "Microsoft\\WinGet\\Packages\\abooodbah.LeanMark_") ||
+        UnderFolder(install.executable, install.programFiles,
+                    "WinGet\\Packages\\abooodbah.LeanMark_")) {
         return InstallSource::Winget;
     }
     if (!install.chocolateyRoot.empty() && install.chocolateyPackageFile) {
@@ -254,9 +271,12 @@ inline InstallSource ClassifyWindowsInstall(const WindowsInstall& install) {
             return InstallSource::Chocolatey;
         }
     }
-    if (install.scoopManifestFile && (UnderScoopApp(install.executable, install.scoopRoot) ||
-                                      UnderScoopApp(install.executable, install.scoopGlobalRoot))) {
+    // A global Scoop install is updated with -g.
+    if (install.scoopManifestFile && UnderScoopApp(install.executable, install.scoopRoot)) {
         return InstallSource::Scoop;
+    }
+    if (install.scoopManifestFile && UnderScoopApp(install.executable, install.scoopGlobalRoot)) {
+        return InstallSource::ScoopGlobal;
     }
     return InstallSource::Unknown;
 }
@@ -276,6 +296,14 @@ inline bool IsPackagedResult(long result) {
 inline bool ShowsNotice(bool enabled, const std::optional<Version>& found,
                         std::string_view dismissed) {
     return enabled && found && VersionString(*found) != dismissed;
+}
+
+// Whether a finished check may keep its answer: only while the check is on
+// and has not been turned off since the request started. Turning the check
+// off moves `generation` on, so an answer from before that, even if the
+// check was turned on again meanwhile, is dropped.
+inline bool KeepsAnswer(bool enabled, unsigned startedGeneration, unsigned generation) {
+    return enabled && startedGeneration == generation;
 }
 
 // The update message for the reader: the version, and the upgrade command

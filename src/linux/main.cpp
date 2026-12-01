@@ -1,6 +1,7 @@
 #include <gtk/gtk.h>
 
 #include <filesystem>
+#include <system_error>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -84,6 +85,33 @@ bool ParseArguments(
     return true;
 }
 
+// A test store must be a file of the test's own: never the user's settings
+// file, and, when it exists, a key file. Anything else stops the launch.
+bool TestStoreIsUsable(const std::filesystem::path& store) {
+    const std::filesystem::path settings =
+        std::filesystem::path(g_get_user_config_dir()) / "leanmark" / "settings.ini";
+    std::error_code error;
+    const auto storeName = std::filesystem::weakly_canonical(store, error);
+    const auto settingsName = std::filesystem::weakly_canonical(settings, error);
+    if (storeName == settingsName ||
+        (std::filesystem::exists(store, error) && std::filesystem::exists(settings, error) &&
+         std::filesystem::equivalent(store, settings, error))) {
+        std::cerr << "--update-check-store must not be the user's settings file.\n";
+        return false;
+    }
+    if (!std::filesystem::exists(store, error)) {
+        return true;
+    }
+    GKeyFile* file = g_key_file_new();
+    const bool keyFile = std::filesystem::is_regular_file(store, error) &&
+                         g_key_file_load_from_file(file, store.c_str(), G_KEY_FILE_NONE, nullptr);
+    g_key_file_unref(file);
+    if (!keyFile) {
+        std::cerr << "--update-check-store names a file that is not a key file.\n";
+    }
+    return keyFile;
+}
+
 void Activate(GtkApplication* application, gpointer data) {
     auto* state = static_cast<ApplicationState*>(data);
     state->update.smokeTest = state->smokeTest;
@@ -108,7 +136,8 @@ void Activate(GtkApplication* application, gpointer data) {
 int main(int argc, char** argv) {
     ApplicationState state;
     bool showHelp = false;
-    if (!ParseArguments(argc, argv, &state, &showHelp)) {
+    if (!ParseArguments(argc, argv, &state, &showHelp) ||
+        (state.update.store && !TestStoreIsUsable(*state.update.store))) {
         return 2;
     }
     if (showHelp) {

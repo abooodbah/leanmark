@@ -78,7 +78,7 @@ private:
     void SendUpdateCheckState();
     void SendUpdate();
     static void MaybeCheckForUpdate();
-    static void FinishUpdateCheck(const std::string* body);
+    static void FinishUpdateCheck(const std::string* body, unsigned generation);
     static void BroadcastUpdateCheckState();
     static void BroadcastUpdate();
     void OpenRelease(std::string_view version);

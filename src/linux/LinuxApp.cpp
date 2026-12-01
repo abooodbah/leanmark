@@ -147,6 +147,12 @@ struct UpdateState {
     std::optional<update::Version> found;
     bool pageShown = false;
     bool started = false;
+    // Moves on each time the user turns the check off; an answer to a
+    // request started before that is dropped (update::KeepsAnswer).
+    unsigned generation = 0;
+    // The request in flight, cancelled at its total deadline.
+    GCancellable* cancel = nullptr;
+    guint deadline = 0;
     std::vector<LinuxApp*> windows;
 };
 
@@ -1007,18 +1013,24 @@ void LinuxApp::SaveSettings() const {
 
 namespace {
 
-void LoadUpdateValues() {
+// Reads the update values from the store. The check is off unless the file
+// says true. False when the file cannot be read.
+bool ReadUpdateValues(bool includeDismissed) {
     UpdateState& state = Updates();
     const std::filesystem::path path = UpdateStorePath(SettingsFilePath());
     if (path.empty()) {
-        return;
+        return false;
     }
     GKeyFile* settings = g_key_file_new();
-    if (g_key_file_load_from_file(settings, path.c_str(), G_KEY_FILE_NONE, nullptr)) {
-        // Off unless the file says true.
+    const bool loaded =
+        g_key_file_load_from_file(settings, path.c_str(), G_KEY_FILE_NONE, nullptr) == TRUE;
+    if (loaded) {
         state.enabled = g_key_file_get_boolean(settings, "Updates", "Check", nullptr) == TRUE;
         state.lastCheck = g_key_file_get_int64(settings, "Updates", "LastCheck", nullptr);
-        if (char* dismissed = g_key_file_get_string(settings, "Updates", "Dismissed", nullptr)) {
+        char* dismissed = includeDismissed
+                              ? g_key_file_get_string(settings, "Updates", "Dismissed", nullptr)
+                              : nullptr;
+        if (dismissed != nullptr) {
             if (update::ParseVersion(dismissed)) {
                 state.dismissed = dismissed;
             }
@@ -1026,27 +1038,53 @@ void LoadUpdateValues() {
         }
     }
     g_key_file_unref(settings);
+    return loaded;
 }
 
-void SaveUpdateValues() {
-    const UpdateState& state = Updates();
+// Writes one update value, the one that changed, into the store, keeping
+// every other key as the file has it, so a value another LeanMark process
+// saved meanwhile is not overwritten with this one's stale copy. In memory
+// (test mode without a store) there is nothing to write. False when the
+// value could not be saved.
+bool WriteUpdateValue(void (*set)(GKeyFile*)) {
     const std::filesystem::path path = UpdateStorePath(SettingsFilePath());
-    if (path.empty() ||
-        g_mkdir_with_parents(path.parent_path().c_str(), 0700) != 0) {
-        return;
+    if (path.empty()) {
+        return Updates().rules.values == update::UpdateValues::Memory;
+    }
+    if (g_mkdir_with_parents(path.parent_path().c_str(), 0700) != 0) {
+        return false;
     }
     GKeyFile* settings = g_key_file_new();
     g_key_file_load_from_file(settings, path.c_str(), G_KEY_FILE_KEEP_COMMENTS, nullptr);
-    g_key_file_set_boolean(settings, "Updates", "Check", state.enabled ? TRUE : FALSE);
-    g_key_file_set_int64(settings, "Updates", "LastCheck", state.lastCheck);
-    g_key_file_set_string(settings, "Updates", "Dismissed", state.dismissed.c_str());
+    set(settings);
     gsize length = 0;
     char* data = g_key_file_to_data(settings, &length, nullptr);
     g_key_file_unref(settings);
+    bool saved = false;
     if (data != nullptr) {
-        g_file_set_contents(path.c_str(), data, static_cast<gssize>(length), nullptr);
+        saved = g_file_set_contents(path.c_str(), data, static_cast<gssize>(length), nullptr) ==
+                TRUE;
         g_free(data);
     }
+    return saved;
+}
+
+bool SaveUpdateCheck() {
+    return WriteUpdateValue([](GKeyFile* file) {
+        g_key_file_set_boolean(file, "Updates", "Check", Updates().enabled ? TRUE : FALSE);
+    });
+}
+
+bool SaveUpdateCheckTime() {
+    return WriteUpdateValue([](GKeyFile* file) {
+        g_key_file_set_int64(file, "Updates", "LastCheck", Updates().lastCheck);
+    });
+}
+
+bool SaveUpdateDismissed() {
+    return WriteUpdateValue([](GKeyFile* file) {
+        g_key_file_set_string(file, "Updates", "Dismissed", Updates().dismissed.c_str());
+    });
 }
 
 }  // namespace
@@ -1064,7 +1102,7 @@ void LinuxApp::ConfigureUpdateCheck(const UpdateOptions& options) {
     state.endpoint = options.endpoint;
     state.now = options.now;
     state.store = options.store;
-    LoadUpdateValues();
+    ReadUpdateValues(true);
 }
 
 void LinuxApp::SendUpdateCheckState() {
@@ -1104,49 +1142,73 @@ void LinuxApp::SetUpdateCheck(bool enabled) {
     state.enabled = enabled;
     if (!enabled) {
         state.found.reset();
+        ++state.generation;
     }
-    SaveUpdateValues();
+    SaveUpdateCheck();
     BroadcastUpdateCheckState();
     MaybeCheckForUpdate();
 }
 
 // At most one request a day, and only when the user turned the check on,
 // after the first page is shown, never in a smoke test, and in test mode
-// only against a local --update-check-url. The time is saved before the
-// request starts, so a failed or slow check still counts. The request runs
-// on a worker thread; the answer comes back on the main loop.
+// only against a local --update-check-url. Just before deciding, the choice
+// and the time are read again from the store, so another LeanMark process
+// that turned the check off or checked today is heeded. The time is saved
+// before the request starts, so a failed or slow check still counts, and
+// when it cannot be saved there is no check. The request runs on a worker
+// thread with a total deadline; the answer comes back on the main loop.
+// A process checks once at most: a window left open does not check again.
 void LinuxApp::MaybeCheckForUpdate() {
     UpdateState& state = Updates();
     if (!state.rules.mayCheck || !state.enabled || !state.pageShown || state.started ||
         !CurrentVersion()) {
         return;
     }
+    const bool wasEnabled = state.enabled;
+    ReadUpdateValues(false);
+    if (state.enabled != wasEnabled) {
+        BroadcastUpdateCheckState();
+    }
     const std::int64_t now =
         state.now ? *state.now : static_cast<std::int64_t>(std::time(nullptr));
-    if (!update::CheckIsDue(now, state.lastCheck)) {
+    if (!state.enabled || !update::CheckIsDue(now, state.lastCheck)) {
+        return;
+    }
+    state.lastCheck = now;
+    if (!SaveUpdateCheckTime()) {
+        TraceUpdate("not-started time-not-saved");
         return;
     }
     state.started = true;
-    state.lastCheck = now;
-    SaveUpdateValues();
     TraceUpdate("started");
     auto* url = new std::string(
         state.endpoint ? "http://127.0.0.1:" + std::to_string(state.endpoint->port) +
                              state.endpoint->path
                        : std::string(update::kUrl));
-    GTask* task = g_task_new(nullptr, nullptr, OnUpdateFinished, nullptr);
+    state.cancel = g_cancellable_new();
+    GTask* task = g_task_new(nullptr, state.cancel, OnUpdateFinished,
+                             GUINT_TO_POINTER(state.generation));
     g_task_set_task_data(task, url, [](gpointer data) {
         delete static_cast<std::string*>(data);
     });
     g_task_run_in_thread(task, OnUpdateRequest);
     g_object_unref(task);
+    // A total deadline: whatever the stage, the request ends by then.
+    state.deadline = g_timeout_add_seconds(update::kTimeoutSeconds, [](gpointer) -> gboolean {
+        UpdateState& current = Updates();
+        current.deadline = 0;
+        if (current.cancel != nullptr) {
+            g_cancellable_cancel(current.cancel);
+        }
+        return G_SOURCE_REMOVE;
+    }, nullptr);
 }
 
 // Runs on a worker thread. libsoup, the HTTP library WebKitGTK already
 // loads, sends one GET with a fixed User-Agent and Accept header: no cookie
 // jar, no cache, no redirect followed. Reading stops once the answer passes
 // kMaximumResponseBytes, and such an answer is dropped.
-void LinuxApp::OnUpdateRequest(GTask* task, gpointer, gpointer data, GCancellable*) {
+void LinuxApp::OnUpdateRequest(GTask* task, gpointer, gpointer data, GCancellable* cancel) {
     const auto* url = static_cast<const std::string*>(data);
     SoupSession* session = soup_session_new_with_options(
         "user-agent", update::kUserAgent, "timeout", update::kTimeoutSeconds, nullptr);
@@ -1157,14 +1219,14 @@ void LinuxApp::OnUpdateRequest(GTask* task, gpointer, gpointer data, GCancellabl
         soup_message_headers_replace(
             soup_message_get_request_headers(message), "Accept", update::kAccept);
         GError* error = nullptr;
-        GInputStream* stream = soup_session_send(session, message, nullptr, &error);
+        GInputStream* stream = soup_session_send(session, message, cancel, &error);
         if (stream != nullptr && soup_message_get_status(message) == SOUP_STATUS_OK) {
             auto text = std::make_unique<std::string>();
             char buffer[16384];
             bool complete = false;
             for (;;) {
                 const gssize read =
-                    g_input_stream_read(stream, buffer, sizeof(buffer), nullptr, &error);
+                    g_input_stream_read(stream, buffer, sizeof(buffer), cancel, &error);
                 if (read <= 0) {
                     complete = read == 0;
                     break;
@@ -1192,22 +1254,29 @@ void LinuxApp::OnUpdateRequest(GTask* task, gpointer, gpointer data, GCancellabl
     });
 }
 
-void LinuxApp::OnUpdateFinished(GObject*, GAsyncResult* result, gpointer) {
+void LinuxApp::OnUpdateFinished(GObject*, GAsyncResult* result, gpointer data) {
     std::unique_ptr<std::string> body(
         static_cast<std::string*>(g_task_propagate_pointer(G_TASK(result), nullptr)));
-    FinishUpdateCheck(body.get());
+    UpdateState& state = Updates();
+    if (state.deadline != 0) {
+        g_source_remove(state.deadline);
+        state.deadline = 0;
+    }
+    g_clear_object(&state.cancel);
+    FinishUpdateCheck(body.get(), GPOINTER_TO_UINT(data));
 }
 
 // Offline, rate limited, an error status, JSON that is not a newer release,
 // or a check the user turned off meanwhile: nothing is shown.
-void LinuxApp::FinishUpdateCheck(const std::string* body) {
+void LinuxApp::FinishUpdateCheck(const std::string* body, unsigned generation) {
     UpdateState& state = Updates();
     const auto current = CurrentVersion();
     const auto found =
         body != nullptr && current ? update::NewerRelease(*body, *current) : std::nullopt;
     TraceUpdate("finished found=" + (found ? update::VersionString(*found) : std::string("none")));
-    // A check the user turned off while it was in flight keeps nothing.
-    if (!found || !state.enabled) {
+    // A check the user turned off while it was in flight keeps nothing, even
+    // when it was turned on again before the answer came.
+    if (!found || !update::KeepsAnswer(state.enabled, generation, state.generation)) {
         return;
     }
     state.found = found;
@@ -1240,7 +1309,7 @@ void LinuxApp::DismissUpdate(std::string_view version) {
     }
     state.dismissed = update::VersionString(*state.found);
     state.found.reset();
-    SaveUpdateValues();
+    SaveUpdateDismissed();
     for (LinuxApp* window : state.windows) {
         if (window->webView_ != nullptr && window->readerReady_) {
             window->SendJson("{\"type\":\"update\",\"version\":\"\"}");

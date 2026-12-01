@@ -49,6 +49,14 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
     NSString *_updateStoreName;
     leanmark::update::LaunchRules _updateRules;
     NSUserDefaults *_updateDefaults;
+    // The persistent domain the values are read from: the app's own, or the
+    // test suite. Never the launch arguments' domain.
+    NSString *_updateDomain;
+    // Moves on each time the user turns the check off; an answer to a
+    // request started before that is dropped (update::KeepsAnswer).
+    unsigned _updateGeneration;
+    // The generation the request in flight started in.
+    unsigned _requestGeneration;
     BOOL _updateEnabled;
     std::int64_t _updateLastCheck;
     NSString *_updateDismissed;
@@ -82,6 +90,11 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
         if ([argument isEqualToString:@"--smoke-test"] && index + 1 < arguments.count) {
             _smokeTesting = YES;
             _smokePath = arguments[++index];
+            continue;
+        }
+        if (!pathsOnly && [argument hasPrefix:@"--smoke-test"]) {
+            // A mistyped smoke test is still test mode for the update check.
+            _updateTestHook = YES;
             continue;
         }
         if ([argument isEqualToString:@"--"]) {
@@ -428,37 +441,51 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
     _updateRules = leanmark::update::RulesForLaunch(_smokeTesting, _updateTestHook,
                                                     _updateEndpoint.has_value(),
                                                     _updateStoreName != nil);
+    NSString *ownDomain = NSBundle.mainBundle.bundleIdentifier;
     switch (_updateRules.values) {
         case leanmark::update::UpdateValues::UserSettings:
-            _updateDefaults = NSUserDefaults.standardUserDefaults;
+            _updateDefaults = ownDomain != nil ? NSUserDefaults.standardUserDefaults : nil;
+            _updateDomain = ownDomain;
             break;
         case leanmark::update::UpdateValues::TestStore:
             _updateDefaults = [[NSUserDefaults alloc] initWithSuiteName:_updateStoreName];
+            _updateDomain = _updateStoreName;
             break;
         case leanmark::update::UpdateValues::Memory:
             _updateDefaults = nil;
+            _updateDomain = nil;
             break;
     }
-    if (_updateDefaults == nil) {
+    [self readUpdateValues:YES];
+}
+
+// Reads the values from the store's persistent domain only, so launch
+// arguments such as -LeanMarkUpdateCheck YES cannot turn the check on.
+- (void)readUpdateValues:(BOOL)includeDismissed {
+    if (_updateDefaults == nil || _updateDomain == nil) {
         return;
     }
-    _updateEnabled = [_updateDefaults boolForKey:LMUpdateCheckKey];
-    id last = [_updateDefaults objectForKey:LMUpdateCheckLastKey];
+    NSDictionary *domain = [_updateDefaults persistentDomainForName:_updateDomain];
+    id enabled = domain[LMUpdateCheckKey];
+    _updateEnabled = [enabled isKindOfClass:NSNumber.class] && [enabled boolValue];
+    id last = domain[LMUpdateCheckLastKey];
     _updateLastCheck = [last isKindOfClass:NSNumber.class] ? [last longLongValue] : 0;
-    NSString *dismissed = [_updateDefaults stringForKey:LMUpdateDismissedKey];
-    if (dismissed != nil && leanmark::update::ParseVersion(UTF8(dismissed))) {
+    NSString *dismissed = domain[LMUpdateDismissedKey];
+    if (includeDismissed && [dismissed isKindOfClass:NSString.class] &&
+        leanmark::update::ParseVersion(UTF8(dismissed))) {
         _updateDismissed = dismissed;
     }
 }
 
-- (void)saveUpdateValues {
-    if (_updateDefaults == nil) {
-        return;
+// Writes one value, the one that changed, so another LeanMark process's
+// newer value is not overwritten with this one's stale copy. True when it is
+// saved: read back from the store, or nothing to save in memory.
+- (BOOL)saveUpdateValue:(id)value forKey:(NSString *)key {
+    if (_updateDefaults == nil || _updateDomain == nil) {
+        return _updateRules.values == leanmark::update::UpdateValues::Memory;
     }
-    [_updateDefaults setBool:_updateEnabled forKey:LMUpdateCheckKey];
-    [_updateDefaults setObject:@(static_cast<long long>(_updateLastCheck))
-                        forKey:LMUpdateCheckLastKey];
-    [_updateDefaults setObject:_updateDismissed forKey:LMUpdateDismissedKey];
+    [_updateDefaults setObject:value forKey:key];
+    return [[_updateDefaults persistentDomainForName:_updateDomain][key] isEqual:value];
 }
 
 - (BOOL)updateCheckEnabled {
@@ -468,10 +495,12 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
 - (void)setUpdateCheckEnabled:(BOOL)enabled {
     _updateEnabled = enabled;
     if (!enabled) {
-        // Turned off: nothing found earlier is kept or shown.
+        // Turned off: nothing found earlier is kept or shown, and an answer
+        // still on its way is dropped even if the check is turned on again.
         _updateFound = nil;
+        ++_updateGeneration;
     }
-    [self saveUpdateValues];
+    [self saveUpdateValue:@(enabled) forKey:LMUpdateCheckKey];
     // Every window shows the same choice.
     [self forEachReader:^(LMDocumentWindowController *reader) {
       [reader sendUpdateCheckState];
@@ -494,14 +523,26 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
 
 // At most one request a day, and only when the user turned the check on,
 // after the first page is shown, never in a smoke test, and in test mode
-// only against a local --update-check-url. The time is saved before the
-// request starts, so a failed or slow check still counts. NSURLSession runs
-// it off the main thread: an ephemeral session with no cookies, no cache,
-// and no redirect followed, a fixed User-Agent and Accept header, and
-// nothing else. Reading stops once the answer passes kMaximumResponseBytes.
+// only against a local --update-check-url. Just before deciding, the choice
+// and the time are read again, so another LeanMark process that turned the
+// check off or checked today is heeded. The time is saved before the
+// request starts, so a failed or slow check still counts, and when it
+// cannot be saved there is no check. NSURLSession runs it off the main
+// thread: an ephemeral session with no cookies, no cache, and no redirect
+// followed, a fixed User-Agent, Accept and Accept-Language header, and
+// nothing else, within a total deadline. Reading stops once the answer
+// passes kMaximumResponseBytes. A process checks once at most: a window
+// left open does not check again.
 - (void)maybeCheckForUpdate {
     if (!_updateRules.mayCheck || !_updateEnabled || !_firstPageShown || _updateStarted ||
         [self buildVersion] == nil) {
+        return;
+    }
+    [self readUpdateValues:NO];
+    if (!_updateEnabled) {
+        [self forEachReader:^(LMDocumentWindowController *reader) {
+          [reader sendUpdateCheckState];
+        }];
         return;
     }
     const std::int64_t now =
@@ -509,9 +550,12 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
     if (!leanmark::update::CheckIsDue(now, _updateLastCheck)) {
         return;
     }
-    _updateStarted = YES;
     _updateLastCheck = now;
-    [self saveUpdateValues];
+    if (![self saveUpdateValue:@(static_cast<long long>(now)) forKey:LMUpdateCheckLastKey]) {
+        return;
+    }
+    _updateStarted = YES;
+    _requestGeneration = _updateGeneration;
     NSString *address = _updateEndpoint
                             ? [NSString stringWithFormat:@"http://127.0.0.1:%u%s",
                                                          _updateEndpoint->port,
@@ -519,7 +563,7 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
                             : @(leanmark::update::kUrl);
     NSURL *URL = [NSURL URLWithString:address];
     if (URL == nil) {
-        [self finishUpdateCheck:nil];
+        [self finishUpdateCheck:nil generation:_requestGeneration];
         return;
     }
     NSURLSessionConfiguration *configuration =
@@ -537,6 +581,8 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:URL];
     [request setValue:@(leanmark::update::kUserAgent) forHTTPHeaderField:@"User-Agent"];
     [request setValue:@(leanmark::update::kAccept) forHTTPHeaderField:@"Accept"];
+    // A fixed language, not the user's preferred languages.
+    [request setValue:@"en" forHTTPHeaderField:@"Accept-Language"];
     request.HTTPShouldHandleCookies = NO;
     NSURLSessionDataTask *task = [session dataTaskWithRequest:request];
     [task resume];
@@ -585,9 +631,10 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
     (void)task;
     NSData *body = error == nil && _updateBody != nil ? [_updateBody copy] : nil;
     _updateBody = nil;
+    const unsigned generation = _requestGeneration;
     __weak LMAppDelegate *weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
-      [weakSelf finishUpdateCheck:body];
+      [weakSelf finishUpdateCheck:body generation:generation];
     });
 }
 
@@ -606,7 +653,7 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
 
 // Offline, rate limited, an error status, JSON that is not a newer release,
 // or a check the user turned off meanwhile: nothing is shown.
-- (void)finishUpdateCheck:(nullable NSData *)body {
+- (void)finishUpdateCheck:(nullable NSData *)body generation:(unsigned)generation {
     NSString *own = [self buildVersion];
     const auto current = own != nil ? leanmark::update::ParseVersion(UTF8(own)) : std::nullopt;
     std::optional<leanmark::update::Version> found;
@@ -614,8 +661,9 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
         const std::string text(static_cast<const char *>(body.bytes), body.length);
         found = leanmark::update::NewerRelease(text, *current);
     }
-    // A check the user turned off while it was in flight keeps nothing.
-    if (!found || !_updateEnabled) {
+    // A check the user turned off while it was in flight keeps nothing, even
+    // when it was turned on again before the answer came.
+    if (!found || !leanmark::update::KeepsAnswer(_updateEnabled, generation, _updateGeneration)) {
         return;
     }
     _updateFound = @(leanmark::update::VersionString(*found).c_str());
@@ -650,7 +698,7 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
     }
     _updateDismissed = _updateFound;
     _updateFound = nil;
-    [self saveUpdateValues];
+    [self saveUpdateValue:_updateDismissed forKey:LMUpdateDismissedKey];
     [self forEachReader:^(LMDocumentWindowController *reader) {
       [reader clearUpdate];
     }];
