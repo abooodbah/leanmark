@@ -56,7 +56,9 @@ try {
     Write-TestPass ('the {0} installed files carry no internet zone mark' -f $installed.Count)
 
     $document = Join-Path $PSScriptRoot 'fixtures\simple.md'
-    $process = Start-Process -FilePath $installedExe -ArgumentList ('-- "{0}"' -f $document) -PassThru
+    # A test store of its own, so the launch never reads the user's update
+    # check settings (docs/update-check.md, test mode).
+    $process = Start-Process -FilePath $installedExe -ArgumentList ('--update-check-store=download-{0} -- "{1}"' -f $PID, $document) -PassThru
     try {
         [void](Wait-LeanMarkWindow -Process $process -TimeoutSeconds $TimeoutSeconds)
         Write-TestPass 'the installed copy starts through the shell'

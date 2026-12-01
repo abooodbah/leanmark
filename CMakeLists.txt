@@ -47,6 +47,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(GTK4 REQUIRED IMPORTED_TARGET "gtk4>=4.10")
   pkg_check_modules(WEBKITGTK REQUIRED IMPORTED_TARGET "webkitgtk-6.0>=2.44")
+  # The optional update check's HTTP client: libsoup 3, which WebKitGTK
+  # already loads, so linking it adds no library to a launch.
+  pkg_check_modules(SOUP REQUIRED IMPORTED_TARGET "libsoup-3.0")
   find_program(LEANMARK_NODE_EXECUTABLE NAMES node nodejs REQUIRED)
 
   set(LEANMARK_RUNTIME_ROOT "${CMAKE_CURRENT_BINARY_DIR}/runtime")
@@ -83,11 +86,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_compile_features(leanmark PRIVATE cxx_std_17)
   target_compile_options(leanmark PRIVATE -Wall -Wextra -Wpedantic)
   target_compile_definitions(leanmark PRIVATE
-    "LEANMARK_INSTALL_ASSETS_DIR=\"${CMAKE_INSTALL_FULL_DATADIR}/leanmark/assets\"")
+    "LEANMARK_INSTALL_ASSETS_DIR=\"${CMAKE_INSTALL_FULL_DATADIR}/leanmark/assets\""
+    "LEANMARK_VERSION=\"${PROJECT_VERSION}\"")
   target_link_libraries(leanmark PRIVATE
     leanmark_core
     PkgConfig::GTK4
-    PkgConfig::WEBKITGTK)
+    PkgConfig::WEBKITGTK
+    PkgConfig::SOUP)
 
   configure_file(
     packaging/linux/io.github.abooodbah.leanmark.metainfo.xml.in
@@ -188,6 +193,20 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         ENVIRONMENT
           "LEANMARK_ASSETS_DIR=${LEANMARK_RUNTIME_ASSETS};WEBKIT_DISABLE_COMPOSITING_MODE=1"
         TIMEOUT 90)
+
+      # The optional update check on the real host against a fake server on
+      # 127.0.0.1, with the clock injected and a test store, so it never
+      # contacts GitHub or touches the user's settings (docs/update-check.md).
+      find_program(LEANMARK_PYTHON_EXECUTABLE NAMES python3 REQUIRED)
+      add_test(
+        NAME leanmark-linux-update-check
+        COMMAND "${LEANMARK_XVFB_RUN_EXECUTABLE}" -a
+                "${LEANMARK_PYTHON_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/linux/linux_update_check.py"
+                "$<TARGET_FILE:leanmark>" "${LEANMARK_RUNTIME_ASSETS}")
+      set_tests_properties(leanmark-linux-update-check PROPERTIES
+        ENVIRONMENT "WEBKIT_DISABLE_COMPOSITING_MODE=1"
+        TIMEOUT 300)
 
       find_program(LEANMARK_BROWSER_EXECUTABLE
         NAMES google-chrome google-chrome-stable chromium chromium-browser

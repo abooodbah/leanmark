@@ -182,6 +182,67 @@ def main() -> int:
         "documentBaseUrl",
     ], "shared WebKit reader bridge")
 
+    # The optional update check (docs/update-check.md): the version line from
+    # the bundle, an ephemeral session made only when a check runs, no
+    # cookies, cache or redirects, an answer capped at 1 MiB, test mode kept
+    # out of the user's defaults, and a late answer dropped.
+    delegate = (mac / "src" / "LMAppDelegate.mm").read_text("utf-8")
+    contains_all(delegate, [
+        'infoDictionary[@"CFBundleShortVersionString"]',
+        "leanmark::update::RulesForLaunch(_smokeTesting, _updateTestHook",
+        "initWithSuiteName:_updateStoreName",
+        "TestStoreKind::Name, UTF8(ownIdentifier)",
+        "NSURLSessionConfiguration.ephemeralSessionConfiguration",
+        "HTTPCookieAcceptPolicyNever",
+        "configuration.HTTPCookieStorage = nil",
+        "configuration.URLCache = nil",
+        "request.HTTPShouldHandleCookies = NO",
+        "@(leanmark::update::kUserAgent)",
+        "leanmark::update::kMaximumResponseBytes",
+        "NSURLSessionResponseCancel",
+        "willPerformHTTPRedirection",
+        "completionHandler(nil);",
+        "leanmark::update::KeepsAnswer(_updateEnabled, generation, _updateGeneration)",
+        "++_updateGeneration;",
+        '[request setValue:@"en" forHTTPHeaderField:@"Accept-Language"]',
+        "persistentDomainForName:_updateDomain",
+        "[self readUpdateValues:NO];",
+        "if (![self saveUpdateValue:@(static_cast<long long>(now)) forKey:LMUpdateCheckLastKey])",
+        "leanmark::update::ShowsNotice(",
+        "leanmark::update::ReleaseUrl(*found)",
+        "!_updateRules.mayCheck",
+        "_updateStarted = YES;\n    _requestGeneration = _updateGeneration;",
+    ], "update check")
+    require(delegate.find("_updateLastCheck = now;") < delegate.find("dataTaskWithRequest"),
+            "the time of a check is saved before its request")
+    check_guard = delegate[delegate.find("- (void)maybeCheckForUpdate {"):]
+    require("!_firstPageShown" in check_guard[:check_guard.find("return;")],
+            "no check starts before the first page is shown, even when the box is ticked earlier")
+    choice = delegate[delegate.find("- (void)setUpdateCheckEnabled:(BOOL)enabled {"):]
+    choice = choice[:choice.find("\n}\n")]
+    require("if (![self saveUpdateValue:@(enabled) forKey:LMUpdateCheckKey]) {\n"
+            "        [self readUpdateValues:NO];" in choice and
+            choice.find("readUpdateValues:NO") < choice.find("sendUpdateCheckState"),
+            "when the choice cannot be saved, the stored choice is read back and sent to the page")
+    require("boolForKey:LMUpdateCheckKey" not in delegate and
+            "objectForKey:LMUpdateCheckLastKey" not in delegate,
+            "the update values are read from the persistent domain only, never launch arguments")
+    check_start = delegate.find("- (void)maybeCheckForUpdate {")
+    check_end = delegate.find("didReceiveResponse:", check_start)
+    session_at = delegate.find("sessionWithConfiguration:")
+    require(delegate.count("sessionWithConfiguration:") == 1 and
+            check_start < session_at < check_end,
+            "the session is made only in maybeCheckForUpdate, when a check runs")
+    contains_all(window, [
+        '[command isEqualToString:@"page-shown"]',
+        '@"updateCheck" : @{@"available" : @YES',
+        '@"version" : [Delegate() buildVersion]',
+        '[command hasPrefix:@"open-release|"]',
+        '[command hasPrefix:@"dismiss-update|"]',
+    ], "update check messages")
+    require("connect-src 'none'" in reader_html,
+            "the reader page makes no request of its own")
+
     print("LeanMark macOS static checks: PASS")
     return 0
 

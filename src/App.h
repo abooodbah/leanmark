@@ -4,6 +4,9 @@
 #include <wrl.h>
 
 #include <cstdint>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -12,6 +15,17 @@
 
 #include "Markdown.h"
 #include "core/MarkdownCore.h"
+#include "core/UpdateCheck.h"
+
+// The update check's test hooks from the command line (core/UpdateCheck.h),
+// inert unless given. Any --update-check-* argument, even one that is not
+// valid, is a test hook and puts the launch in test mode.
+struct UpdateTestOptions {
+    std::optional<leanmark::update::LocalEndpoint> endpoint;  // --update-check-url
+    std::optional<std::int64_t> now;                          // --update-check-now
+    std::optional<std::string> store;                         // --update-check-store
+    bool testHook = false;
+};
 
 // A string the host shows itself, such as a start-up error or the file
 // dialog's title, in English, Simplified Chinese and Japanese.
@@ -29,7 +43,7 @@ public:
     static constexpr ULONG_PTR kOpenDocumentsCopyData = 0x4C4D4B31;  // "LMK1"
     static constexpr std::size_t kMaximumForwardedPaths = 64;
 
-    explicit LeanMarkApp(std::vector<std::wstring> initialPaths);
+    LeanMarkApp(std::vector<std::wstring> initialPaths, UpdateTestOptions updateOptions);
     int Run(HINSTANCE instance, int showCommand);
 
 private:
@@ -69,6 +83,19 @@ private:
     static constexpr UINT kFilePollIntervalMs = 500;
     static constexpr UINT kOpenPendingMessage = WM_APP + 1;
     static constexpr UINT kRecreateWebViewMessage = WM_APP + 2;
+    // The reader showed its first page: an update check may start.
+    static constexpr UINT kUpdateCheckMessage = WM_APP + 3;
+    // An update check finished: its answer is in updateResult_. The message
+    // carries no pointer; it only signals.
+    static constexpr UINT kUpdateFinishedMessage = WM_APP + 4;
+
+    // What the request's worker thread hands back, shared with it so the
+    // thread never touches the window object.
+    struct UpdateResult {
+        std::mutex mutex;
+        bool ready = false;
+        std::optional<std::string> body;  // a 200 answer
+    };
 
     static FileStamp ReadStamp(const std::wstring& path);
     static bool SameStamp(const FileStamp& left, const FileStamp& right);
@@ -117,6 +144,27 @@ private:
     void HandleLink(const std::wstring& href, OpenMode mode);
     void HandleCopySource(const std::wstring& arguments);
 
+    // The optional update check (docs/update-check.md).
+    void DetectInstallSource();
+    void SendUpdate();
+    void MaybeCheckForUpdate();
+    void FinishUpdateCheck();
+    void SetUpdateCheck(bool enabled);
+    void OpenRelease(std::wstring_view version);
+    void DismissUpdate(std::wstring_view version);
+    // The update values live in the user's settings, a test store key, or
+    // memory (core/UpdateCheck.h, test mode). Each is written alone, when it
+    // changes, so another LeanMark process's newer value is not overwritten
+    // with this one's stale copy; the general settings save never writes
+    // them. ReadUpdateValues reads them from the store; it is false when the
+    // store has none to read.
+    const wchar_t* UpdateStoreKey() const;
+    bool ReadUpdateValues(bool includeDismissed);
+    bool WriteUpdateValue(const wchar_t* name, DWORD type, const void* data, DWORD bytes);
+    bool SaveUpdateCheck();
+    bool SaveUpdateCheckTime();
+    bool SaveUpdateDismissed();
+
     void LoadSettings();
     void SaveSettings();
     void ApplyWindowTheme();
@@ -153,4 +201,33 @@ private:
     leanmark::core::TextWidth width_ = leanmark::core::kDefaultTextWidth;
     leanmark::core::LanguageSetting language_ = leanmark::core::LanguageSetting::System;
     std::string systemLanguage_;
+
+    // Update check: the build's version (from LeanMark.exe's own version
+    // resource), where this copy came from (the Store has no check), the
+    // saved choice (off unless the user turns it on), when the last check
+    // started, the version the user dismissed, and what this session found.
+    // In test mode the values never come from or go to the user's settings
+    // (updateRules_): they use HKCU\Software\LeanMark-tests\<store>
+    // (updateStoreKey_) or stay in memory.
+    std::optional<leanmark::update::Version> version_;
+    // At start-up only the package identity is asked (a Store install has
+    // no check); the other install sources are probed when a notice is about
+    // to be shown.
+    leanmark::update::InstallSource installSource_ = leanmark::update::InstallSource::Unknown;
+    bool installSourceProbed_ = false;
+    leanmark::update::LaunchRules updateRules_;
+    std::wstring updateStoreKey_;
+    std::optional<leanmark::update::LocalEndpoint> updateEndpoint_;
+    std::optional<std::int64_t> updateNow_;
+    bool updateEnabled_ = false;
+    std::int64_t updateLastCheck_ = 0;
+    std::string updateDismissed_;
+    std::optional<leanmark::update::Version> updateFound_;
+    bool firstPageShown_ = false;
+    bool updateStarted_ = false;
+    // Moves on each time the user turns the check off; an answer to a
+    // request started before that is dropped (update::KeepsAnswer).
+    unsigned updateGeneration_ = 0;
+    unsigned updateStartedGeneration_ = 0;
+    std::shared_ptr<UpdateResult> updateResult_;
 };

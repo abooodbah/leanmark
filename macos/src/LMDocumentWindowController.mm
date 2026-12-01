@@ -1,5 +1,6 @@
 #import "LMDocumentWindowController.h"
 
+#import "LMAppDelegate.h"
 #import "LMDocument.h"
 #import "LMResourceSchemeHandler.h"
 
@@ -147,6 +148,10 @@ window.__leanmarkOutlineProbe = window.__leanmarkOutlineProbe || (function () {
   };
 }());
 )JS";
+
+LMAppDelegate *Delegate(void) {
+    return (LMAppDelegate *)NSApp.delegate;
+}
 
 BOOL StringContainsNUL(NSString *value) {
     const unichar nul = 0;
@@ -449,8 +454,31 @@ NSString *StringFromUTF8(const std::string &value, NSString *fallback) {
             @"zoom" : @(std::lround(SavedZoom() * 100.0)),
             @"width" : CurrentTextWidth(),
             @"shortcuts" : menuShortcuts,
+            @"version" : [Delegate() buildVersion] ?: @"",
+            @"updateCheck" : @{@"available" : @YES,
+                               @"enabled" : @(Delegate().updateCheckEnabled)},
         }];
         [self sendCurrentDocument];
+        [self sendUpdate];
+        return;
+    }
+    if ([command isEqualToString:@"page-shown"]) {
+        // The reader has painted its first document, error, or empty page:
+        // only now may the update check start.
+        [Delegate() pageShown];
+        return;
+    }
+    if ([command isEqualToString:@"update-check|on"] ||
+        [command isEqualToString:@"update-check|off"]) {
+        [Delegate() setUpdateCheckEnabled:[command isEqualToString:@"update-check|on"]];
+        return;
+    }
+    if ([command hasPrefix:@"open-release|"]) {
+        [Delegate() openReleaseForVersion:[command substringFromIndex:@"open-release|".length]];
+        return;
+    }
+    if ([command hasPrefix:@"dismiss-update|"]) {
+        [Delegate() dismissUpdateVersion:[command substringFromIndex:@"dismiss-update|".length]];
         return;
     }
     if ([command isEqualToString:@"open-file"]) {
@@ -499,6 +527,26 @@ NSString *StringFromUTF8(const std::string &value, NSString *fallback) {
                                                 forKey:LMThemePreferenceKey];
         [self applyWindowTheme:theme];
     }
+}
+
+- (void)sendUpdateCheckState {
+    [self deliverPayload:@{
+        @"type" : @"updateCheck",
+        @"available" : @YES,
+        @"enabled" : @(Delegate().updateCheckEnabled),
+    }];
+}
+
+- (void)sendUpdate {
+    NSString *version = [Delegate() pendingUpdateVersion];
+    if (version != nil) {
+        // The ZIP and Homebrew show the release page button.
+        [self deliverPayload:@{@"type" : @"update", @"version" : version}];
+    }
+}
+
+- (void)clearUpdate {
+    [self deliverPayload:@{@"type" : @"update", @"version" : @""}];
 }
 
 - (void)deliverPayload:(NSDictionary<NSString *, id> *)payload {

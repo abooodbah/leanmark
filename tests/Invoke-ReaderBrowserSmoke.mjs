@@ -436,7 +436,19 @@ const HOST_STUB = `
   window.__listeners = [];
   window.chrome = window.chrome || {};
   window.chrome.webview = {
-    postMessage: function (message) { window.__posted.push(String(message)); },
+    postMessage: function (message) {
+      window.__posted.push(String(message));
+      // What the page showed when it said its first page was shown.
+      if (String(message) === "page-shown") {
+        var reader = document.getElementById("readerPane");
+        var state = document.getElementById("statePane");
+        window.__pageShown = {
+          reader: !!reader && !reader.hidden,
+          state: !!state && !state.hidden,
+          render: document.documentElement.dataset.renderState || ""
+        };
+      }
+    },
     addEventListener: function (type, listener) {
       if (type === "message") { window.__listeners.push(listener); }
     }
@@ -445,6 +457,243 @@ const HOST_STUB = `
     window.__listeners.forEach(function (listener) { listener({ data: data }); });
   };
 `;
+
+// The version line and the optional update check (docs/update-check.md).
+// The page only shows what the host found and posts the reader's choices,
+// naming a version and never an address; the host makes the request and
+// opens the release page.
+async function checkUpdateCheck(client, origin) {
+  await client.send("Page.navigate", { url: origin + "/reader.html?lang=en" });
+  await waitFor(client, 'window.__posted && window.__posted.indexOf("ready") >= 0',
+    "the reader to load again for the update check");
+  const deliver = (data) => client.evaluate(
+    "window.__deliver(" + JSON.stringify(data) + "); true");
+  const posted = () => client.evaluate("window.__posted.slice()");
+  const clearPosted = () => client.evaluate("window.__posted.length = 0; true");
+  const visible = (id) => client.evaluate(
+    "!document.getElementById(" + JSON.stringify(id) + ").hidden");
+  const text = (id) => client.evaluate(
+    "document.getElementById(" + JSON.stringify(id) + ").textContent");
+  const openSettings = async () => {
+    if (!(await visible("settingsPanel"))) {
+      await clickSelector(client, "#settingsButton");
+    }
+  };
+  const updateMessages = async () => (await posted()).filter((message) =>
+    /^(update-check|open-release|dismiss-update)\|/.test(message));
+
+  // The page says when its first page is shown, once per load, and only
+  // after a document, an error, or the empty page is on screen.
+  await delay(300);
+  check((await posted()).indexOf("page-shown") < 0,
+    "the page does not report a page shown before it shows one");
+  await deliver({ type: "host", copySource: true, tabs: true, version: "0.9.0" });
+  await deliver({
+    type: "document", tabId: 1, theme: "light", fileName: "viewer.md",
+    path: "/fixtures/viewer.md", documentBaseUrl: "", sourceBytes: 20,
+    hasMermaid: false, html: "<h1>Update check</h1><p>Text.</p>",
+  });
+  await waitFor(client, 'window.__posted.indexOf("page-shown") >= 0',
+    "the page to report its first page");
+  const shown = await client.evaluate("window.__pageShown");
+  check(shown.reader && !shown.state && shown.render === "ready",
+    "the first page is reported once the document is on screen " + JSON.stringify(shown));
+  await deliver({ type: "empty", theme: "light" });
+  await deliver({
+    type: "document", tabId: 1, theme: "light", fileName: "viewer.md",
+    path: "/fixtures/viewer.md", documentBaseUrl: "", sourceBytes: 20,
+    hasMermaid: false, html: "<h1>Again</h1>",
+  });
+  await delay(300);
+  check((await posted()).filter((message) => message === "page-shown").length === 1,
+    "the first page is reported once per load");
+
+  // A Store host: the version line, and no setting or notice.
+  await openSettings();
+  check(await text("settingsVersion") === "LeanMark 0.9.0" && await visible("settingsVersion"),
+    "Settings name the host's version");
+  check(!(await visible("settingsUpdates")), "a host without updateCheck offers no setting");
+  await deliver({ type: "update", version: "9.0.0" });
+  check(!(await visible("updateBar")), "a host without updateCheck shows no notice");
+  check((await updateMessages()).length === 0, "the page posts nothing about an update check");
+  await deliver({ type: "host", copySource: true, tabs: true, version: "0.10.12" });
+  check(await text("settingsVersion") === "LeanMark 0.10.12", "the version is the host's");
+  await deliver({ type: "host", copySource: true, tabs: true, version: "<b>x</b>" });
+  check(!(await visible("settingsVersion")), "a version that is not X.Y.Z is not shown");
+
+  // The setting: off by default, and the choice goes to the host.
+  await deliver({ type: "host", copySource: true, tabs: true, version: "0.9.0",
+    updateCheck: { available: true, enabled: false } });
+  const setting = await client.evaluate(`(function () {
+    var input = document.getElementById("settingsUpdateCheck");
+    return {
+      shown: !document.getElementById("settingsUpdates").hidden,
+      checked: input.checked,
+      name: input.closest("label").textContent.trim(),
+      note: document.getElementById(input.getAttribute("aria-describedby")).textContent
+    };
+  }())`);
+  check(setting.shown && !setting.checked, "the setting is shown and off by default");
+  check(setting.name === "Check for a new version once a day" &&
+    setting.note === "LeanMark asks GitHub (api.github.com) for the number of its latest release. " +
+      "GitHub sees your IP address. Off unless you turn it on.",
+    "the setting is one tick box with a note on what it sends");
+  await deliver({ type: "update", version: "0.10.0" });
+  check(!(await visible("updateBar")), "no notice while the check is off");
+  await clearPosted();
+  await clickSelector(client, "#settingsUpdateCheck");
+  await clickSelector(client, "#settingsUpdateCheck");
+  check(JSON.stringify(await updateMessages()) ===
+    JSON.stringify(["update-check|on", "update-check|off"]),
+    "turning the check on and off posts the choice");
+  await press(client, "Escape");
+
+  // A newer version: one quiet line whose button asks the host for the
+  // release page by version.
+  await deliver({ type: "host", copySource: true, tabs: true, version: "0.9.0",
+    updateCheck: { available: true, enabled: true } });
+  await client.evaluate('document.getElementById("findInput").focus(); true');
+  await clearPosted();
+  await deliver({ type: "update", version: "0.10.0", url: "https://evil.invalid/" });
+  const notice = await client.evaluate(`(function () {
+    var chrome = document.querySelector(".chrome").getBoundingClientRect();
+    return {
+      shown: !document.getElementById("updateBar").hidden,
+      text: document.getElementById("updateText").textContent,
+      button: !document.getElementById("updateOpen").hidden,
+      command: !document.getElementById("updateCommand").hidden,
+      focus: document.activeElement.id,
+      chrome: Math.ceil(chrome.height),
+      height: document.documentElement.style.getPropertyValue("--chrome-height")
+    };
+  }())`);
+  check(notice.shown && notice.text === "Version 0.10.0 is available." && notice.button &&
+    !notice.command, "a newer version shows a line with the release page button");
+  check(notice.focus === "findInput", "the line takes no focus");
+  check(notice.height === notice.chrome + "px",
+    "the header height the panels sit below includes the line (" + notice.height + ")");
+  await waitFor(client,
+    'document.getElementById("liveStatus").textContent === "Version 0.10.0 is available."',
+    "the line to be announced politely");
+  await openSettings();
+  const placed = await client.evaluate(`(function () {
+    return Math.round(document.getElementById("settingsPanel").getBoundingClientRect().top) ===
+      Math.round(document.querySelector(".chrome").getBoundingClientRect().bottom);
+  }())`);
+  check(placed, "the settings panel opens below the line, not over it");
+  await press(client, "Escape");
+  await clickSelector(client, "#updateOpen");
+  check(JSON.stringify(await updateMessages()) === JSON.stringify(["open-release|0.10.0"]),
+    "the button names a version, never an address");
+  await clearPosted();
+  await clickSelector(client, "#updateDismiss");
+  check(JSON.stringify(await updateMessages()) === JSON.stringify(["dismiss-update|0.10.0"]) &&
+    !(await visible("updateBar")), "dismissing hides the line and tells the host");
+  check(await client.evaluate(
+    'document.documentElement.style.getPropertyValue("--chrome-height") === ""'),
+    "the header height goes back to the stylesheet's");
+  for (const version of ["0.10", "v0.10.0", "0.10.0-beta", "1.2.3.4", "<b>1</b>.0.0"]) {
+    await deliver({ type: "update", version });
+  }
+  check(!(await visible("updateBar")), "a version that is not X.Y.Z shows nothing");
+
+  // Turning the check off hides the line; a late answer shows nothing, and
+  // turning it on again brings nothing back.
+  await deliver({ type: "update", version: "0.10.0" });
+  check(await visible("updateBar"), "the line shows again for the next answer");
+  await openSettings();
+  await clearPosted();
+  await clickSelector(client, "#settingsUpdateCheck");
+  check(JSON.stringify(await updateMessages()) === JSON.stringify(["update-check|off"]) &&
+    !(await visible("updateBar")), "turning the check off hides the line");
+  await deliver({ type: "update", version: "0.10.1" });
+  check(!(await visible("updateBar")), "an answer after the check was turned off shows nothing");
+  await clickSelector(client, "#settingsUpdateCheck");
+  check(!(await visible("updateBar")), "turning it on again does not bring back an old answer");
+  // Another window of the same host changed the choice, or dismissed the line.
+  await deliver({ type: "update", version: "0.10.1" });
+  await deliver({ type: "updateCheck", available: true, enabled: false });
+  check(!(await visible("updateBar")) &&
+    !(await client.evaluate('document.getElementById("settingsUpdateCheck").checked')),
+    "a host's updateCheck message sets the box and hides the line");
+  await deliver({ type: "updateCheck", available: true, enabled: true });
+  await deliver({ type: "update", version: "0.10.1" });
+  await deliver({ type: "update", version: "" });
+  check(!(await visible("updateBar")), "an update message without a version takes the line away");
+  await press(client, "Escape");
+
+  // A package manager install: its upgrade command instead of the button,
+  // in the interface language.
+  await deliver({ type: "host", copySource: true, tabs: true, version: "0.9.0",
+    language: "ja", systemLanguage: "en-US", updateCheck: { available: true, enabled: true } });
+  await deliver({ type: "update", version: "0.10.0", command: "winget upgrade abooodbah.LeanMark" });
+  const command = await client.evaluate(`(function () {
+    return {
+      button: !document.getElementById("updateOpen").hidden,
+      command: document.getElementById("updateCommandText").textContent,
+      label: document.querySelector('#updateCommand [data-i18n="update.commandLabel"]').textContent,
+      note: document.getElementById("updateCommandNote").textContent,
+      noteShown: !!document.getElementById("updateCommandNote").getClientRects().length,
+      text: document.getElementById("updateText").textContent,
+      bar: document.getElementById("updateBar").getAttribute("aria-label"),
+      dismiss: document.getElementById("updateDismiss").getAttribute("aria-label")
+    };
+  }())`);
+  check(!command.button && command.command === "winget upgrade abooodbah.LeanMark",
+    "a package manager install shows its command instead of the button");
+  check(command.text === "バージョン 0.10.0 が公開されています。" &&
+    command.label === "更新するには、次を実行します:" && command.bar === "新しいバージョン" &&
+    command.dismiss === "閉じる", "the line is in Japanese " + JSON.stringify(command));
+  check(command.noteShown &&
+    command.note === "パッケージ マネージャーにはまだ新しいバージョンがない場合があります。",
+    "the command says the package manager can lag behind GitHub");
+  await openSettings();
+  await clickSelector(client, '#settingsPanel input[name="settings-language"][value="zh-CN"]');
+  check(await text("updateText") === "版本 0.10.0 已发布。" &&
+    await text("settingsVersion") === "LeanMark 0.9.0" &&
+    await client.evaluate(
+      'document.querySelector("#settingsUpdates legend").textContent === "更新"'),
+    "the line, the setting, and the version line follow the language");
+  await clickSelector(client, '#settingsPanel input[name="settings-language"][value="en"]');
+  await press(client, "Escape");
+
+  // The line is readable in every theme.
+  const themes = ["light", "dark", "dim", "dusk", "system"];
+  for (const theme of themes) {
+    await client.evaluate("window.LeanMarkTest.applyTheme(" + JSON.stringify(theme) + "); true");
+    await delay(250);
+    const look = await client.evaluate(`(function () {
+      var bar = getComputedStyle(document.getElementById("updateBar"));
+      return {
+        background: bar.backgroundColor,
+        text: getComputedStyle(document.getElementById("updateText")).color,
+        command: getComputedStyle(document.getElementById("updateCommandText")).color,
+        version: getComputedStyle(document.getElementById("settingsVersion")).color,
+        panel: getComputedStyle(document.getElementById("settingsPanel")).backgroundColor
+      };
+    }())`);
+    check(contrast(look.text, look.background) >= 4.5 &&
+      contrast(look.command, look.background) >= 4.5 &&
+      contrast(look.version, look.panel) >= 4.5,
+      "the update line and the version line pass WCAG AA in the " + theme + " theme (" +
+      contrast(look.text, look.background).toFixed(2) + ", " +
+      contrast(look.version, look.panel).toFixed(2) + ")");
+  }
+  await deliver({ type: "update", version: "0.10.2" });
+  for (const theme of themes) {
+    await client.evaluate("window.LeanMarkTest.applyTheme(" + JSON.stringify(theme) + "); true");
+    await delay(250);
+    const look = await client.evaluate(`(function () {
+      return {
+        background: getComputedStyle(document.getElementById("updateBar")).backgroundColor,
+        button: getComputedStyle(document.getElementById("updateOpen")).color
+      };
+    }())`);
+    check(contrast(look.button, look.background) >= 4.5,
+      "the release page button passes WCAG AA in the " + theme + " theme (" +
+      contrast(look.button, look.background).toFixed(2) + ")");
+  }
+}
 
 async function run() {
   const assetsArgument = argument("--assets");
@@ -2231,6 +2480,8 @@ async function run() {
         Buffer.from(shot.data, "base64"));
     }
     await press(client, "Escape");
+
+    await checkUpdateCheck(client, origin);
 
     check(consoleErrors.length === 0,
       "the page threw no exceptions" +

@@ -166,6 +166,62 @@ function Test-StaticInvariants {
     Assert-Match $app 'Absolute local links are blocked for safety' 'Absolute local links must remain blocked.'
     Write-TestPass 'native WebView2 origin, navigation, permission, download, and link guards'
 
+    # The optional update check (docs/update-check.md): WinHTTP delay-loaded,
+    # one request with no cookie and no redirect, read up to 1 MiB, the time
+    # saved before the request, no check or user values in test mode, none
+    # at all in a Store install, a late answer dropped, and the version line
+    # read from the executable's own version resource.
+    $project = Read-TextFile (Join-Path $repoRoot 'src\LeanMark.vcxproj')
+    Assert-Equal ([regex]::Matches($project, '<DelayLoadDLLs>winhttp\.dll;%\(DelayLoadDLLs\)</DelayLoadDLLs>').Count) 2 'winhttp.dll must be delay-loaded in both configurations.'
+    Assert-Equal ([regex]::Matches($project, 'winhttp\.lib;delayimp\.lib;').Count) 2 'WinHTTP must link through the delay-load helper in both configurations.'
+    foreach ($guard in @(
+        'WINHTTP_DISABLE_COOKIES \| WINHTTP_DISABLE_REDIRECTS',
+        'WinHttpOpen\(userAgent\.c_str\(\)',
+        'update::kMaximumResponseBytes',
+        'status == HTTP_STATUS_OK',
+        'std::thread\(\[result, window, endpoint\]',
+        'WINHTTP_OPTION_AUTOLOGON_POLICY, &logon',
+        'GetTickCount64\(\) \+ update::kTimeoutSeconds \* 1000ull',
+        'PostMessageW\(window, kUpdateFinishedMessage, 0, 0\)',
+        'RulesForLaunch\(\s*false, testHook',
+        'LEANMARK_TEST_DEVTOOLS_PORT"\)\.empty\(\) \|\| updateOptions\.testHook',
+        'kUpdateTestStoreRoot\[\] = L"Software\\\\LeanMark-tests"',
+        'leanmark::update::KeepsAnswer\(updateEnabled_, updateStartedGeneration_,',
+        '\+\+updateGeneration_;',
+        'leanmark::update::ShowsNotice\(updateEnabled_, updateFound_, updateDismissed_\)',
+        'FindResourceW\(nullptr, MAKEINTRESOURCEW\(1\), RT_VERSION\)',
+        'GetCurrentPackageFullName\(&packageNameLength, nullptr\)',
+        'leanmark::update::ReleaseUrl\(\*updateFound_\)'
+    )) { Assert-Match $app $guard "Update check guard is missing: $guard" }
+    Assert-NotMatch $app 'GetFileVersionInfo|VerQueryValue' 'The version line must not load version.dll.'
+    Assert-Match $app '(?s)ReadUpdateValues\(false\);.{0,600}?updateLastCheck_ = now;\s*if \(!SaveUpdateCheckTime\(\)\) \{\s*return;\s*\}.{0,700}?std::thread\(\[result, window, endpoint\]' 'The choice and time must be read again, and the time saved, before a request starts; no check when it cannot be saved.'
+    $saveSettings = [regex]::Match($app, '(?s)void LeanMarkApp::SaveSettings\(\) \{.*?\r?\n\}').Value
+    Assert-NotMatch $saveSettings 'UpdateCheck|UpdateDismissed|WriteUpdateValue' 'The general settings save must not write the update values.'
+    Assert-NotMatch $app 'reinterpret_cast<std::string\*>\(lParam\)' 'A window message must not carry a heap pointer.'
+    $run = [regex]::Match($app, '(?s)int LeanMarkApp::Run\(HINSTANCE instance, int showCommand\) \{.*?\r?\n\}').Value
+    Assert-NotMatch $run 'DetectInstallSource|EnvironmentValue' 'Start-up asks only for the package identity.'
+    Assert-Match $app '(?s)void LeanMarkApp::SendUpdate\(\) \{.{0,200}?DetectInstallSource\(\);' 'Install sources are probed when a notice is about to show.'
+    Assert-Match $app '(?s)if \(leanmark::update::CheckAvailable\(installSource_\)\) \{\s*host \+= ",\\"updateCheck' 'A Store install must not be offered the update check.'
+    Assert-Match $app '(?s)bool LeanMarkApp::WriteUpdateValue\(\s*const wchar_t\* name, DWORD type, const void\* data, DWORD bytes\) \{\s*if \(!leanmark::update::CheckAvailable\(installSource_\)\)' 'A Store install must not save update values.'
+    Assert-Match $main 'rfind\(L"--update-check-", 0\) == 0\) \{\s*update\.testHook = true;' 'Every --update-check-* argument must put the launch in test mode.'
+    Assert-Match $app '(?s)void LeanMarkApp::MaybeCheckForUpdate\(\) \{\s*if \([^{]*!firstPageShown_' 'No check may start before the first page is shown, even when the box is ticked earlier.'
+    # winhttp.dll is delay-loaded by name: the request loads it from System32
+    # and looks up every WinHTTP function it calls before the first call, so
+    # a copy beside the executable is never loaded and a missing module or
+    # function means no answer rather than an exception on the worker thread.
+    $request = [regex]::Match($app, '(?s)std::optional<std::string> RequestLatestRelease\(.*?\r?\n\}').Value
+    $guard = $request.IndexOf('if (!WinHttpAvailable())')
+    $firstCall = $request.IndexOf('WinHttpOpen(')
+    Assert-True ($guard -ge 0 -and $firstCall -gt $guard) 'The request must check WinHttpAvailable() before its first WinHTTP call.'
+    $loader = [regex]::Match($app, '(?s)bool WinHttpAvailable\(\) \{.*?\r?\n\}').Value
+    Assert-Match $loader 'LoadLibraryExW\(L"winhttp\.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32\)' 'winhttp.dll must be loaded from System32 only.'
+    Assert-Match $loader 'GetProcAddress\(' 'The WinHTTP functions must be looked up before the first call.'
+    foreach ($called in @([regex]::Matches($app, '\b(WinHttp[A-Za-z]+)\(') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -ne 'WinHttpAvailable' } | Sort-Object -Unique)) {
+        Assert-True ($app.Contains('"' + $called + '"')) "$called must be looked up with GetProcAddress before the first WinHTTP call."
+    }
+    Assert-Match $app '(?s)void LeanMarkApp::SetUpdateCheck\(bool enabled\) \{.{0,700}?if \(!SaveUpdateCheck\(\)\) \{.{0,200}?ReadUpdateValues\(false\);.{0,300}?PostJson\(' 'When the choice cannot be saved, the stored choice must be read back and sent to the page.'
+    Write-TestPass 'optional update check: delay-loaded WinHTTP, one bounded request, test mode, no Store check'
+
     Assert-Match $main 'CommandLineToArgvW' 'Windows command lines must use the system parser.'
     Assert-Match $main 'argument\s*==\s*L"--"' 'The option terminator must be supported for dash-prefixed file names.'
     Assert-NotMatch $main 'CreateProcessW' 'Extra documents must open as tabs, not as more reader processes.'

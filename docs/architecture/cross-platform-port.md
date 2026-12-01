@@ -14,8 +14,10 @@ Windows:
 
 - Markdown is read-only and parsed with raw HTML disabled.
 - Reader assets and Mermaid stay local.
-- Network requests, unexpected navigation, popups, downloads, and permissions
-  are denied.
+- Network requests from the reader page, unexpected navigation, popups,
+  downloads, and permissions are denied. The only request is the host's
+  optional update check, off unless the user turns it on
+  ([update-check.md](../update-check.md)).
 - Local images are limited to the current document directory.
 - External HTTP(S) and mail links open only after an explicit click.
 - Platform packages stay small by using each operating system's web runtime.

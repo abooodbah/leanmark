@@ -48,6 +48,13 @@ jobs:
         shell: pwsh
         run: ./tests/Test-LeanMark.ps1 -DistPath ./dist
 
+      # The optional update check against a fake server on 127.0.0.1, with
+      # the clock injected and a test store; never GitHub, never the user's
+      # own settings (docs/update-check.md).
+      - name: Check the optional update check against a local server
+        shell: pwsh
+        run: ./tests/Test-UpdateCheck.ps1 -ExePath ./dist/LeanMark.exe
+
       - name: Install a downloaded package and start it from the shell
         shell: pwsh
         run: ./tests/Test-DownloadedInstall.ps1 -DistPath ./dist
@@ -89,7 +96,8 @@ jobs:
           ('version={0}' -f $version) | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       # SignPath signs only when ProductName and ProductVersion match, so the
-      # version resource in src/LeanMark.rc must follow package.json.
+      # version resource in src/LeanMark.rc must follow package.json. Settings
+      # show the fixed product version from the same resource.
       - name: Check the executable's version resource
         shell: pwsh
         env:
@@ -101,6 +109,10 @@ jobs:
           }
           if ($info.ProductVersion -cne $env:LEANMARK_VERSION) {
             throw ('LeanMark.exe ProductVersion is {0}, expected {1}. Update src/LeanMark.rc.' -f $info.ProductVersion, $env:LEANMARK_VERSION)
+          }
+          $fixed = '{0}.{1}.{2}' -f $info.ProductMajorPart, $info.ProductMinorPart, $info.ProductBuildPart
+          if ($fixed -cne $env:LEANMARK_VERSION) {
+            throw ('LeanMark.exe PRODUCTVERSION is {0}, expected {1}. Update src/LeanMark.rc.' -f $fixed, $env:LEANMARK_VERSION)
           }
           Write-Host ('LeanMark.exe ProductName {0}, ProductVersion {1}' -f $info.ProductName, $info.ProductVersion)
 

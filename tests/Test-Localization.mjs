@@ -28,7 +28,7 @@ function check(condition, message) {
 // Names that stay in Latin letters in the Chinese interface: the product,
 // the formats and runtimes it names, units, and the names printed on keys.
 const LATIN_NAMES = [
-  "LeanMark", "Mermaid", "Markdown", "WebView2", "Microsoft Edge", "Windows",
+  "LeanMark", "api.github.com", "GitHub", "IP", "Mermaid", "Markdown", "WebView2", "Microsoft Edge", "Windows",
   "UTF-8", "KB", "MB", "Ctrl", "Shift", "Cmd", "Esc", "Enter", "Tab", "Home",
   "End", "Delete", "Page Up", "Page Down", "F1", "F3",
   ".md", ".markdown", ".mdown", ".mkd",
@@ -89,10 +89,15 @@ check(placeholderDrift.length === 0,
   "each Chinese string keeps the placeholders of its English one" +
   (placeholderDrift.length ? " (" + placeholderDrift.join(", ") + ")" : ""));
 
+// Strings that are only the product name and a placeholder, such as the
+// version line "LeanMark 0.9.0" in Settings, read the same in every
+// language. They are checked below instead.
+const SAME_TEXT_KEYS = new Set(["settings.version"]);
+
 // 2. No English left in the Chinese table.
-const untranslated = Object.keys(chinese).filter((key) =>
+const untranslated = Object.keys(chinese).filter((key) => !SAME_TEXT_KEYS.has(key) && (
   leftoverEnglish(chinese[key]) !== "" || !hasChinese(chinese[key]) ||
-  chinese[key] === english[key]);
+  chinese[key] === english[key]));
 check(untranslated.length === 0,
   "no Chinese string is left in English, apart from product and key names" +
   (untranslated.length
@@ -114,9 +119,9 @@ const japaneseDrift = Object.keys(english).filter((key) =>
 check(japaneseDrift.length === 0,
   "each Japanese string keeps the placeholders of its English one" +
   (japaneseDrift.length ? " (" + japaneseDrift.join(", ") + ")" : ""));
-const untranslatedJapanese = japanese ? Object.keys(japanese).filter((key) =>
+const untranslatedJapanese = japanese ? Object.keys(japanese).filter((key) => !SAME_TEXT_KEYS.has(key) && (
   leftoverEnglish(japanese[key]) !== "" || !hasJapanese(japanese[key]) ||
-  japanese[key] === english[key]) : ["(no table)"];
+  japanese[key] === english[key])) : ["(no table)"];
 check(untranslatedJapanese.length === 0,
   "no Japanese string is left in English, apart from product and key names" +
   (untranslatedJapanese.length
@@ -129,6 +134,46 @@ check(kanaShare > 0.6,
   Math.round(kanaShare * 100) + "% of strings have kana)");
 check(strings.text("ja", anyKeyFor()) === (japanese || {})[anyKeyFor()],
   "a key gives the Japanese string when Japanese is chosen");
+
+// 2c. The version line and the optional update check (docs/update-check.md):
+// the same wording as LeanDoc's, in all three languages. The version line
+// is the product name and the version only, the same in every language.
+const sameTextDrift = [...SAME_TEXT_KEYS].filter((key) =>
+  !(key in english) || chinese[key] !== english[key] || (japanese || {})[key] !== english[key] ||
+  leftoverEnglish(english[key]) !== "");
+check(sameTextDrift.length === 0,
+  "the version line is the product name and the version in every language" +
+  (sameTextDrift.length ? " (" + sameTextDrift.join(", ") + ")" : ""));
+const UPDATE_WORDING = {
+  "settings.updates": ["Updates", "更新", "更新"],
+  "settings.updateCheck": ["Check for a new version once a day", "每天检查一次是否有新版本",
+    "新しいバージョンを 1 日に 1 回確認する"],
+  "settings.updateNote": [
+    "LeanMark asks GitHub (api.github.com) for the number of its latest release. GitHub sees your IP address. Off unless you turn it on.",
+    "LeanMark 会向 GitHub（api.github.com）查询最新发布的版本号。GitHub 会看到你的 IP 地址。除非你打开此选项，否则不会检查。",
+    "LeanMark は GitHub（api.github.com）に最新リリースのバージョン番号を問い合わせます。GitHub にはあなたの IP アドレスが伝わります。オンにしない限り確認しません。"],
+  "settings.version": ["LeanMark {version}", "LeanMark {version}", "LeanMark {version}"],
+  "update.label": ["New version", "新版本", "新しいバージョン"],
+  "update.available": ["Version {version} is available.", "版本 {version} 已发布。",
+    "バージョン {version} が公開されています。"],
+  "update.open": ["Open the release page", "打开发布页面", "リリース ページを開く"],
+  "update.commandLabel": ["To update, run:", "要更新，请运行：", "更新するには、次を実行します:"],
+  "update.commandNote": ["The package manager may not have the new version yet.",
+    "包管理器中可能还没有新版本。",
+    "パッケージ マネージャーにはまだ新しいバージョンがない場合があります。"],
+  "update.dismiss": ["Dismiss", "关闭", "閉じる"],
+};
+const wordingDrift = Object.keys(UPDATE_WORDING).filter((key) => {
+  const [en, zh, ja] = UPDATE_WORDING[key];
+  return english[key] !== en || chinese[key] !== zh || (japanese || {})[key] !== ja;
+});
+check(wordingDrift.length === 0,
+  "the update check's strings have the agreed wording in English, Chinese and Japanese" +
+  (wordingDrift.length ? " (" + wordingDrift.join(", ") + ")" : ""));
+check(strings.text("ja", "update.available", { version: "0.10.0" }) ===
+  "バージョン 0.10.0 が公開されています。" &&
+  strings.text("zh-CN", "settings.version", { version: "0.9.0" }) === "LeanMark 0.9.0",
+  "the update line and the version line fill in the version");
 
 function anyKeyFor() {
   return Object.keys(english).find((key) => placeholders(english[key]) === "");

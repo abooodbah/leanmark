@@ -1,11 +1,13 @@
 #include <gtk/gtk.h>
 
 #include <filesystem>
+#include <system_error>
 #include <iostream>
 #include <string>
 #include <vector>
 
 #include "LinuxApp.h"
+#include "core/UpdateCheck.h"
 
 namespace {
 
@@ -13,6 +15,7 @@ struct ApplicationState {
     std::vector<std::filesystem::path> documents;
     bool smokeTest = false;
     int smokeExitCode = 0;
+    leanmark::linux_host::UpdateOptions update;
 };
 
 bool ParseArguments(
@@ -40,6 +43,34 @@ bool ParseArguments(
             state->documents.emplace_back(argv[++index]);
             continue;
         }
+        // The update check's test hooks (core/UpdateCheck.h), inert unless
+        // given. A wrong value stops the launch rather than reach GitHub.
+        if (!afterSeparator && argument.rfind(leanmark::update::kTestUrlFlag, 0) == 0) {
+            state->update.endpoint = leanmark::update::ParseTestUrlFlag(argument);
+            if (!state->update.endpoint) {
+                std::cerr << "--update-check-url accepts only http://127.0.0.1:PORT/PATH.\n";
+                return false;
+            }
+            continue;
+        }
+        if (!afterSeparator && argument.rfind(leanmark::update::kTestNowFlag, 0) == 0) {
+            state->update.now = leanmark::update::ParseTestNowFlag(argument);
+            if (!state->update.now) {
+                std::cerr << "--update-check-now needs whole seconds since 1970.\n";
+                return false;
+            }
+            continue;
+        }
+        if (!afterSeparator && argument.rfind(leanmark::update::kTestStoreFlag, 0) == 0) {
+            const auto store = leanmark::update::ParseTestStoreFlag(
+                argument, leanmark::update::TestStoreKind::Path);
+            if (!store) {
+                std::cerr << "--update-check-store needs an absolute path.\n";
+                return false;
+            }
+            state->update.store = std::filesystem::path(*store);
+            continue;
+        }
         if (!afterSeparator && !argument.empty() && argument.front() == '-') {
             std::cerr << "Unknown option: " << argument << '\n';
             return false;
@@ -54,8 +85,37 @@ bool ParseArguments(
     return true;
 }
 
+// A test store must be a file of the test's own: never the user's settings
+// file, and, when it exists, a key file. Anything else stops the launch.
+bool TestStoreIsUsable(const std::filesystem::path& store) {
+    const std::filesystem::path settings =
+        std::filesystem::path(g_get_user_config_dir()) / "leanmark" / "settings.ini";
+    std::error_code error;
+    const auto storeName = std::filesystem::weakly_canonical(store, error);
+    const auto settingsName = std::filesystem::weakly_canonical(settings, error);
+    if (storeName == settingsName ||
+        (std::filesystem::exists(store, error) && std::filesystem::exists(settings, error) &&
+         std::filesystem::equivalent(store, settings, error))) {
+        std::cerr << "--update-check-store must not be the user's settings file.\n";
+        return false;
+    }
+    if (!std::filesystem::exists(store, error)) {
+        return true;
+    }
+    GKeyFile* file = g_key_file_new();
+    const bool keyFile = std::filesystem::is_regular_file(store, error) &&
+                         g_key_file_load_from_file(file, store.c_str(), G_KEY_FILE_NONE, nullptr);
+    g_key_file_unref(file);
+    if (!keyFile) {
+        std::cerr << "--update-check-store names a file that is not a key file.\n";
+    }
+    return keyFile;
+}
+
 void Activate(GtkApplication* application, gpointer data) {
     auto* state = static_cast<ApplicationState*>(data);
+    state->update.smokeTest = state->smokeTest;
+    leanmark::linux_host::LinuxApp::ConfigureUpdateCheck(state->update);
     if (state->documents.empty()) {
         leanmark::linux_host::LinuxApp::Create(
             application, {}, false, nullptr);
@@ -76,7 +136,8 @@ void Activate(GtkApplication* application, gpointer data) {
 int main(int argc, char** argv) {
     ApplicationState state;
     bool showHelp = false;
-    if (!ParseArguments(argc, argv, &state, &showHelp)) {
+    if (!ParseArguments(argc, argv, &state, &showHelp) ||
+        (state.update.store && !TestStoreIsUsable(*state.update.store))) {
         return 2;
     }
     if (showHelp) {

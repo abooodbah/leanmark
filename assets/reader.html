@@ -82,6 +82,32 @@
         hidden
       ></div>
 
+      <!-- A newer release, when the update check is on (docs/update-check.md):
+           one quiet line under the toolbar, which the reader can dismiss. -->
+      <section id="updateBar" class="update-bar" aria-label="New version" data-i18n-aria-label="update.label" hidden>
+        <div class="update-row">
+          <svg class="update-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8 3v7M5 7l3 3 3-3M3.5 13h9" />
+          </svg>
+          <p id="updateText" class="update-text"></p>
+          <p id="updateCommand" class="update-command" hidden><span data-i18n="update.commandLabel">To update, run:</span> <code id="updateCommandText"></code> <span id="updateCommandNote" class="update-command-note" data-i18n="update.commandNote">The package manager may not have the new version yet.</span></p>
+          <div class="update-actions">
+            <button id="updateOpen" class="button button-ghost update-open" type="button" data-i18n="update.open">Open the release page</button>
+            <button
+              id="updateDismiss"
+              class="viewer-button"
+              type="button"
+              aria-label="Dismiss"
+              data-i18n-aria-label="update.dismiss"
+              title="Dismiss"
+              data-i18n-title="update.dismiss"
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
       <div
         id="readingProgress"
         class="reading-progress"
@@ -257,8 +283,18 @@
         <label class="settings-choice" lang="ja"><input type="radio" name="settings-language" value="ja" />日本語</label>
       </fieldset>
 
+      <!-- Shown only where the host has an update check: not in a Microsoft
+           Store install, which the Store updates. -->
+      <fieldset id="settingsUpdates" class="settings-group" hidden>
+        <legend data-i18n="settings.updates">Updates</legend>
+        <label class="settings-choice"><input id="settingsUpdateCheck" type="checkbox" aria-describedby="settingsUpdateNote" /><span data-i18n="settings.updateCheck">Check for a new version once a day</span></label>
+        <p id="settingsUpdateNote" class="settings-note" data-i18n="settings.updateNote">LeanMark asks GitHub (api.github.com) for the number of its latest release. GitHub sees your IP address. Off unless you turn it on.</p>
+      </fieldset>
+
       <h3 class="settings-label" data-i18n="settings.shortcuts">Keyboard shortcuts</h3>
       <div id="shortcutList" class="shortcut-list"></div>
+
+      <p id="settingsVersion" class="settings-version" hidden></p>
     </aside>
 
     <div id="zoomIndicator" class="zoom-indicator" aria-hidden="true" hidden></div>

@@ -112,6 +112,45 @@ assert.match(host, /g_key_file_get_string\(\s*settings,\s*"Reader",\s*"Width"/,
 assert.match(host, /g_key_file_set_string\(\s*settings,\s*"Reader",\s*"Width"/,
   "the width must be saved to [Reader] Width");
 
+// The optional update check (docs/update-check.md): one GET with libsoup,
+// which WebKitGTK already loads, with no cookie jar and no redirect, read up
+// to 1 MiB; the time saved before the request; test mode kept out of the
+// user's settings; a late answer dropped; and saving the settings keeps the
+// [Updates] group it does not write.
+for (const guard of [
+  /soup_session_new_with_options\(\s*"user-agent", update::kUserAgent/,
+  /SOUP_MESSAGE_NO_REDIRECT/,
+  /update::kMaximumResponseBytes/,
+  /soup_message_get_status\(message\) == SOUP_STATUS_OK/,
+  /g_task_run_in_thread\(task, OnUpdateRequest\)/,
+  /update::RulesForLaunch\(/,
+  /update::KeepsAnswer\(state\.enabled, generation, state\.generation\)/,
+  /\+\+state\.generation;/,
+  /ReadUpdateValues\(false\);[\s\S]{0,400}?if \(!state\.enabled \|\| !update::CheckIsDue/,
+  /if \(!SaveUpdateCheckTime\(\)\) \{/,
+  /g_timeout_add_seconds\(update::kTimeoutSeconds[\s\S]{0,300}?g_cancellable_cancel\(current\.cancel\)/,
+  /soup_session_send\(session, message, cancel, &error\)/,
+  /update::ShowsNotice\(/,
+  /update::ReleaseUrl\(\*state\.found\)/,
+  /"LEANMARK_VERSION"|LEANMARK_VERSION/
+]) {
+  assert.match(host, guard, `Linux update check guard is missing: ${guard}`);
+}
+assert.doesNotMatch(host, /soup_cookie_jar|SOUP_TYPE_COOKIE_JAR|soup_cache_new/,
+  "the update check keeps no cookie jar and no cache");
+assert.ok(host.indexOf("state.lastCheck = now;") < host.indexOf("g_task_run_in_thread"),
+  "the time of a check is saved before its request");
+// Each update value is written alone; the general save never writes them.
+const saveStart = host.indexOf("void LinuxApp::SaveSettings() const {");
+const saveSettings = host.slice(saveStart, host.indexOf("\n}\n", saveStart));
+assert.doesNotMatch(saveSettings, /"Updates"/, "the general settings save must not write the update values");
+assert.match(host,
+  /void LinuxApp::SaveSettings\(\) const \{[\s\S]*?g_key_file_load_from_file\(\s*settings, settingsPath/,
+  "saving the settings loads the file first, keeping groups it does not write");
+assert.match(cmake, /pkg_check_modules\(SOUP[^\n]*libsoup-3\.0/);
+assert.match(cmake, /"LEANMARK_VERSION=\\"\$\{PROJECT_VERSION\}\\""/);
+assert.match(cmake, /leanmark-linux-update-check/);
+
 assert.match(cmake, /pkg_check_modules\(GTK4[^\n]*gtk4>=4\.10/);
 assert.match(cmake, /pkg_check_modules\(WEBKITGTK[^\n]*webkitgtk-6\.0>=2\.44/);
 assert.match(cmake, /scripts\/stage-runtime-assets\.mjs/);

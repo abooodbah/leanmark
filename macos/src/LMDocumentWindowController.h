@@ -13,6 +13,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
 
 - (void)documentContentDidChange;
+// The update check (docs/update-check.md): the choice, and a newer release
+// the check found, or nothing to take a shown one away.
+- (void)sendUpdateCheckState;
+- (void)sendUpdate;
+- (void)clearUpdate;
 - (void)showStatus:(NSString *)message tone:(NSString *)tone;
 
 - (void)focusFind;
