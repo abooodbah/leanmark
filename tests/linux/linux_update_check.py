@@ -716,13 +716,17 @@ waitFor(ready, function () {
             user_before = user_settings.read_text()
             for target, name in ((user_settings, "the user's settings file"),
                                  (refused, "a file that is not a key file")):
-                result = subprocess.run(
-                    [str(build), url, f"--update-check-store={target}", str(SIMPLE)],
-                    env=dict(os.environ, XDG_CONFIG_HOME=str(folder / "config"),
-                             LEANMARK_ASSETS_DIR=str(assets)),
-                    capture_output=True, text=True, timeout=30)
-                check(result.returncode == 2 and "--update-check-store" in result.stderr,
-                      f"{name} is refused as a test store ({result.returncode})")
+                try:
+                    result = subprocess.run(
+                        [str(build), url, f"--update-check-store={target}", str(SIMPLE)],
+                        env=dict(os.environ, XDG_CONFIG_HOME=str(folder / "config"),
+                                 LEANMARK_ASSETS_DIR=str(assets)),
+                        capture_output=True, text=True, timeout=15)
+                    code, errors = result.returncode, result.stderr
+                except subprocess.TimeoutExpired:
+                    code, errors = None, "the host started a window instead"
+                check(code == 2 and "--update-check-store" in errors,
+                      f"{name} is refused as a test store ({code}, {errors.strip()[:80]})")
             check(user_settings.read_text() == user_before and
                   refused.read_text() == "this is not a key file\n",
                   "and neither file is changed")
