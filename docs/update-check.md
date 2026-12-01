@@ -132,7 +132,7 @@ the user's choices. Its Content Security Policy is unchanged
 
 | Host | HTTP stack | Loaded |
 | --- | --- | --- |
-| Windows | WinHTTP, on a worker thread | `winhttp.dll` is delay-loaded (`DelayLoadDLLs` in `src/LeanMark.vcxproj`): a launch that does not check never loads it, which `tests/Test-UpdateCheck.ps1` checks |
+| Windows | WinHTTP, on a worker thread | `winhttp.dll` is delay-loaded (`DelayLoadDLLs` in `src/LeanMark.vcxproj`): a launch that does not check never loads it, which `tests/Test-UpdateCheck.ps1` checks. Before its first WinHTTP call the request loads it from System32 (`LOAD_LIBRARY_SEARCH_SYSTEM32`) and looks up every function it calls, so a copy beside the executable is never loaded, and a missing module or function means no answer rather than an exception on the worker thread |
 | Linux | libsoup 3, in a `GTask` worker thread | WebKitGTK already links and loads libsoup 3 in every launch (it was loaded by `leanmark` before the check existed), so the check adds no library; its `SoupSession` is created only when a check runs |
 | macOS | `NSURLSession` (Foundation, always loaded) with an ephemeral configuration, off the main thread | The session is created only when a check runs |
 
@@ -146,10 +146,14 @@ All three:
 - follow no redirect (`WINHTTP_DISABLE_REDIRECTS`;
   `SOUP_MESSAGE_NO_REDIRECT`; the session delegate answers a redirect with
   `nil`), so a check is one request and never a second;
-- give up 30 seconds after the request starts, whatever the stage
-  (`update::kTimeoutSeconds`): a total deadline, not an idle time-out
-  (WinHTTP's time-outs shrink to what is left before each step; on Linux a
-  timer cancels the request; on macOS `timeoutIntervalForResource`);
+- use no answer that comes more than 30 seconds after the request started
+  (`update::kTimeoutSeconds`), whatever the stage: on Linux a timer cancels
+  the request at 30 seconds, and on macOS `timeoutIntervalForResource` ends
+  it. On Windows, WinHTTP's time-outs are set to what is left of the 30
+  seconds before each blocking step; inside `WinHttpSendRequest`, resolving,
+  connecting and sending each get the time left at that point, so the
+  request's thread can run past 30 seconds, but no answer is read or used
+  after the deadline;
 - never log on with the user's credentials
   (`WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH`), and send a fixed
   `Accept-Language: en` on macOS, whose stack would otherwise send the
