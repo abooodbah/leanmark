@@ -190,7 +190,7 @@ function Test-StaticInvariants {
         'leanmark::update::ReleaseUrl\(\*updateFound_\)'
     )) { Assert-Match $app $guard "Update check guard is missing: $guard" }
     Assert-NotMatch $app 'GetFileVersionInfo|VerQueryValue' 'The version line must not load version.dll.'
-    Assert-True ($app.IndexOf('updateLastCheck_ = now;') -lt $app.IndexOf('std::thread([window, endpoint]')) 'The time of a check must be saved before its request starts.'
+    Assert-Match $app '(?s)updateLastCheck_ = now;\s*SaveUpdateValues\(\);.{0,200}?std::thread\(\[window, endpoint\]' 'The time of a check must be saved before its request starts.'
     Assert-Match $app '(?s)if \(leanmark::update::CheckAvailable\(installSource_\)\) \{\s*host \+= ",\\"updateCheck' 'A Store install must not be offered the update check.'
     Assert-Match $app '(?s)void LeanMarkApp::WriteUpdateValues\(HKEY key\) const \{\s*if \(!leanmark::update::CheckAvailable\(installSource_\)\)' 'A Store install must not save update values.'
     Assert-Match $main 'rfind\(L"--update-check-", 0\) == 0\) \{\s*update\.testHook = true;' 'Every --update-check-* argument must put the launch in test mode.'

@@ -488,45 +488,8 @@ waitFor(ready, function () {
             check(store_values(store).get("lastcheck") == str(START + 20 * DAY),
                   "the time is saved before the request, so a failed check counts too")
 
-            # 7. An answer that arrives after the user turned the check off
-            #    shows nothing.
-            server.release("v" + bump(version, 3))
-            server.delay = 3.0
-            before = len(server.requests)
-            app = launch(START + 25 * DAY, """
-waitFor(ready, function () {
-  later(1200, function () {
-    byId("settingsUpdateCheck").click();
-    report("unticked", byId("settingsUpdateCheck").checked);
-    later(4000, function () {
-      report("state", state());
-      byId("settingsUpdateCheck").click();
-      later(1500, function () { report("again", state()); quit(); });
-    });
-  });
-});
-""")
-            unticked = app.wait("LEANMARK_TEST", "unticked")
-            state = app.wait("LEANMARK_TEST", "state")
-            again = app.wait("LEANMARK_TEST", "again")
-            app.finish()
-            server.delay = 0.0
-            untick_time = next((event[0] for event in app.events if event[2] == "unticked"), 0)
-            check(len(server.requests) == before + 1 and unticked is False and
-                  server.requests[-1]["time"] < untick_time,
-                  "the request was in flight when the user turned the check off")
-            check(state is not None and not state["notice"] and
-                  any(line.startswith("finished") for line in app.updates()),
-                  f"an answer that arrives after the check was turned off shows nothing ({app.updates()})")
-            check(again is not None and again["setting"] and not again["notice"],
-                  "turning the check on again does not show the dropped answer")
-            check(len(server.requests) == before + 1, "and makes no second request in that launch")
-
-            # 8. The release page, from a launch without a document: the check
-            #    runs after the empty page, and only the page the host built opens.
-            store.write_text(f"[Updates]\nCheck=true\nLastCheck=0\nDismissed={newer}\n",
-                             encoding="utf-8")
-            server.release("v" + bump(version, 3))
+            # A desktop whose https handler records each address it is given,
+            # for the release page checks below.
             share = folder / "share"
             (share / "applications").mkdir(parents=True)
             for directory in ("mime", "glib-2.0"):
@@ -543,23 +506,81 @@ waitFor(ready, function () {
             (folder / "config" / "mimeapps.list").write_text(
                 "[Default Applications]\nx-scheme-handler/https=browser.desktop\n"
                 "x-scheme-handler/http=browser.desktop\n")
+            browser = {"XDG_DATA_DIRS": str(share), "XDG_DATA_HOME": str(folder / "home")}
+
+            def opened_lines(wait: float) -> list[str]:
+                time.sleep(wait)
+                return opened.read_text().splitlines() if opened.exists() else []
+
+            # 7. An answer that arrives after the user turned the check off
+            #    shows nothing and keeps nothing: turned on again, the dropped
+            #    version's release page does not open.
+            server.release("v" + bump(version, 3))
+            server.delay = 3.0
+            before = len(server.requests)
+            app = launch(START + 25 * DAY, """
+waitFor(ready, function () {
+  later(1200, function () {
+    byId("settingsUpdateCheck").click();
+    report("unticked", byId("settingsUpdateCheck").checked);
+    later(4000, function () {
+      report("state", state());
+      byId("settingsUpdateCheck").click();
+      later(1500, function () {
+        report("again", state());
+        post("open-release|%s");
+        later(2000, quit);
+      });
+    });
+  });
+});
+""" % bump(version, 3), env=browser)
+            unticked = app.wait("LEANMARK_TEST", "unticked")
+            state = app.wait("LEANMARK_TEST", "state")
+            again = app.wait("LEANMARK_TEST", "again")
+            app.finish()
+            server.delay = 0.0
+            untick_time = next((event[0] for event in app.events if event[2] == "unticked"), 0)
+            check(len(server.requests) == before + 1 and unticked is False and
+                  server.requests[-1]["time"] < untick_time,
+                  "the request was in flight when the user turned the check off")
+            check(state is not None and not state["notice"] and
+                  any(line.startswith("finished") for line in app.updates()),
+                  f"an answer that arrives after the check was turned off shows nothing ({app.updates()})")
+            check(again is not None and again["setting"] and not again["notice"],
+                  "turning the check on again does not show the dropped answer")
+            check(opened_lines(1.0) == [],
+                  "and keeps nothing: the dropped version's release page does not open")
+            check(len(server.requests) == before + 1, "and makes no second request in that launch")
+
+            # 8. The release page, from a launch without a document: the check
+            #    runs after the empty page, and only the page the host built
+            #    opens. Turning the check off then forgets the version found:
+            #    turned on again, its release page no longer opens.
+            store.write_text(f"[Updates]\nCheck=true\nLastCheck=0\nDismissed={newer}\n",
+                             encoding="utf-8")
+            server.release("v" + bump(version, 3))
             app = launch(START + 30 * DAY, WAIT_FOR_NOTICE % """
     post("open-release|9.9.9");
     post("open-release|https://evil.invalid/");
     byId("updateOpen").click();
-    later(2500, quit);""", documents=(),
-                         env={"XDG_DATA_DIRS": str(share), "XDG_DATA_HOME": str(folder / "home")})
+    later(2500, function () {
+      byId("settingsUpdateCheck").click();
+      byId("settingsUpdateCheck").click();
+      report("toggled", byId("settingsUpdateCheck").checked);
+      post("open-release|%s");
+      later(2500, quit);
+    });""" % bump(version, 3), documents=(), env=browser)
             state = app.wait("LEANMARK_TEST", "state")
+            toggled = app.wait("LEANMARK_TEST", "toggled")
             app.finish()
-            deadline = time.monotonic() + 10
-            while not opened.exists() and time.monotonic() < deadline:
-                time.sleep(0.1)
-            time.sleep(1.0)
-            lines = opened.read_text().splitlines() if opened.exists() else []
+            lines = opened_lines(1.0)
             check(state is not None and state["notice"] and state["file"] == "LeanMark",
                   "a launch without a document checks after its empty page")
             page = f"https://github.com/abooodbah/leanmark/releases/tag/v{bump(version, 3)}"
-            check(lines == [page], f"only the release page the host built opens ({lines})")
+            check(lines == [page] and toggled is True,
+                  f"only the release page the host built opens, and once the check was "
+                  f"turned off the version found is forgotten ({lines})")
 
             # 9. Two windows: the notice shows in both, and dismissing it in
             #    one clears the other.
@@ -642,11 +663,25 @@ waitFor(ready, function () {
             check(hooks_settings.read_text() == hooks_before,
                   "and the user's own settings file is left as it was")
 
+            # 11b. A launch in test mode that saves a reader setting writes
+            #      the user's settings file, and keeps its [Updates] group
+            #      exactly as it was.
+            app = Launch(build, assets, folder, """
+waitFor(ready, function () {
+  post("theme|dim");
+  later(800, quit);
+});
+""", [f"--update-check-now={START + 50 * DAY}", f"--update-check-store={store}"])
+            app.wait("LEANMARK_TEST", "quit", timeout=15)
+            app.finish()
+            check("Theme=dim" in user_settings.read_text(),
+                  "a reader setting chosen in test mode is saved to the user's settings")
+
             # 12. None of these launches touched the user's own update values.
             text = user_settings.read_text()
             check(store_values(user_settings) == {"check": "false", "lastcheck": "123",
-                                                  "dismissed": "0.0.1"} and "Theme=dusk" in text,
-                  "the user's own update values and other settings are unchanged at the end")
+                                                  "dismissed": "0.0.1"},
+                  "the user's own update values are unchanged at the end, beside the saved theme")
 
             check(all("cookie" not in request["headers"] for request in server.requests),
                   f"no request carries a cookie ({len(server.requests)} requests)")

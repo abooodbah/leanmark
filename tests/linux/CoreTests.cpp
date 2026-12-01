@@ -688,6 +688,12 @@ void TestUpdateCheck() {
     Expect(!up::NewerRelease(deep, current), "nesting deeper than 16 levels is refused");
     Expect(!up::NewerRelease(std::string(up::kMaximumResponseBytes + 1, ' '), current),
            "an answer over the size limit is not read");
+    std::string padded = release("v0.10.0", "false", "false");
+    Expect(same(up::NewerRelease(padded, current), 0, 10, 0),
+           "a newer release within the size limit is found");
+    padded += std::string(up::kMaximumResponseBytes + 1 - padded.size(), ' ');
+    Expect(!up::NewerRelease(padded, current),
+           "a newer release in an answer over the size limit is dropped");
 
     // The notice: only while the check is on, for a found version that is
     // not dismissed. A check turned off in flight keeps nothing, so nothing

@@ -170,7 +170,7 @@ function Invoke-Launch {
             $connections += $own.Count
             $remote += @($own | Where-Object { -not (Test-Loopback ([string]$_.RemoteAddress)) } | ForEach-Object {
                 '{0}:{1}' -f $_.RemoteAddress, $_.RemotePort })
-            $done = $ExpectWinHttp -and $winHttp -and ((Get-RequestLines $requestLog).Count -ge $ExpectedRequests)
+            $done = $ExpectWinHttp -and $winHttp -and (@(Get-RequestLines $requestLog).Count -ge $ExpectedRequests)
             Start-Sleep -Milliseconds $SampleIntervalMilliseconds
         } while ([DateTime]::UtcNow -lt $deadline -and -not $done)
         Start-Sleep -Milliseconds 500
@@ -178,7 +178,7 @@ function Invoke-Launch {
     } finally {
         Stop-LeanMarkTestProcessTree -RootProcess $process
     }
-    $requests = (Get-RequestLines $requestLog).Count
+    $requests = @(Get-RequestLines $requestLog).Count
     Write-Host ('{0}: {1} request(s) so far, {2} expected; winhttp.dll loaded: {3}; TCP samples: {4}' -f
         $Name, $requests, $ExpectedRequests, $winHttp, $connections)
     if ($requests -ne $ExpectedRequests) {
@@ -299,7 +299,7 @@ try {
         $problems.Add(('DevTools hook only: expected the setting shown and off, no notice, and the version line ({0})' -f ($page | ConvertTo-Json -Compress)))
     }
 
-    foreach ($request in (Get-RequestLines $requestLog)) {
+    foreach ($request in @(Get-RequestLines $requestLog)) {
         if ($request -notmatch '^GET /latest HTTP/1\.1 ' -or
             $request -notmatch '(?i)\| User-Agent: LeanMark-update-check( \||$)' -or
             $request -notmatch '(?i)\| Accept: application/vnd\.github\+json( \||$)' -or
