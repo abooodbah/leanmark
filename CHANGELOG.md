@@ -3,7 +3,7 @@
 All notable LeanMark changes are recorded here. The project follows semantic
 versioning.
 
-## [Unreleased]
+## [0.10.0] - 2026-12-01
 
 ### Added
 
@@ -21,10 +21,9 @@ versioning.
 
 ### Changed
 
-- The privacy sections of the README, the website, SECURITY.md, the Store
-  listing, and the release notes' privacy policy now describe the optional
-  update check instead of saying that LeanMark's code makes no network
-  requests.
+- The README, the website's questions, SECURITY.md, and the Store listing now
+  describe the optional update check instead of saying that LeanMark's code
+  makes no network requests. The privacy policy is unchanged.
 - On Linux, saving the settings keeps any group of `settings.ini` that it
   does not write itself.
 
@@ -327,6 +326,7 @@ versioning.
 - WebView2 keeps the package small but uses a browser-process memory footprint.
 - LeanMark reads Markdown; it does not edit or manage a document vault.
 
+[0.10.0]: https://github.com/abooodbah/leanmark/releases/tag/v0.10.0
 [0.9.0]: https://github.com/abooodbah/leanmark/releases/tag/v0.9.0
 [0.8.0]: https://github.com/abooodbah/leanmark/releases/tag/v0.8.0
 [0.7.1]: https://github.com/abooodbah/leanmark/releases/tag/v0.7.1
