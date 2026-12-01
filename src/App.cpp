@@ -439,15 +439,44 @@ std::optional<leanmark::update::Version> ExecutableVersion() {
         static_cast<const unsigned char*>(data), SizeofResource(nullptr, resource));
 }
 
+// winhttp.dll is delay-loaded by name. It is loaded here from System32 only,
+// so a copy beside the executable is never used, and every function the
+// request calls is looked up, so the delay-load helper finds them all and
+// never raises an exception on the worker thread. The module stays loaded
+// for the process. False means no request.
+bool WinHttpAvailable() {
+    const HMODULE winhttp =
+        LoadLibraryExW(L"winhttp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (winhttp == nullptr) {
+        return false;
+    }
+    for (const char* name :
+         {"WinHttpCloseHandle", "WinHttpConnect", "WinHttpOpen", "WinHttpOpenRequest",
+          "WinHttpQueryDataAvailable", "WinHttpQueryHeaders", "WinHttpReadData",
+          "WinHttpReceiveResponse", "WinHttpSendRequest", "WinHttpSetOption",
+          "WinHttpSetTimeouts"}) {
+        if (GetProcAddress(winhttp, name) == nullptr) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // One GET with WinHTTP, on a worker thread: a fixed User-Agent and Accept
 // header, no cookies, no redirect followed, no automatic logon with the
-// user's credentials, the system's proxy settings, and a total deadline of
-// kTimeoutSeconds from the start, whatever the stage. WinHTTP is
-// delay-loaded (src/LeanMark.vcxproj), so winhttp.dll is loaded only when a
-// check runs. Returns the body of a 200 answer, or nothing.
+// user's credentials, and the system's proxy settings. Before each blocking
+// step WinHTTP's time-outs are set to what is left of kTimeoutSeconds from
+// the start; inside WinHttpSendRequest, resolving, connecting and sending
+// each get the time left then, so the thread can run past the deadline, but
+// no answer is read or returned after it. WinHTTP is delay-loaded
+// (src/LeanMark.vcxproj), so winhttp.dll is loaded only when a check runs.
+// Returns the body of a 200 answer, or nothing.
 std::optional<std::string> RequestLatestRelease(
     const std::optional<leanmark::update::LocalEndpoint>& endpoint) {
     namespace update = leanmark::update;
+    if (!WinHttpAvailable()) {
+        return std::nullopt;
+    }
     const ULONGLONG deadline = GetTickCount64() + update::kTimeoutSeconds * 1000ull;
     // What is left of the deadline, in milliseconds, for the next step; 0
     // once it has passed.
