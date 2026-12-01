@@ -535,8 +535,8 @@ async function checkUpdateCheck(client, origin) {
   }())`);
   check(setting.shown && !setting.checked, "the setting is shown and off by default");
   check(setting.name === "Check for a new version once a day" &&
-    setting.note === "LeanMark asks GitHub for the number of its latest release. " +
-      "GitHub sees your IP address; nothing else is sent. Off unless you turn it on.",
+    setting.note === "LeanMark asks GitHub (api.github.com) for the number of its latest release. " +
+      "GitHub sees your IP address. Off unless you turn it on.",
     "the setting is one tick box with a note on what it sends");
   await deliver({ type: "update", version: "0.10.0" });
   check(!(await visible("updateBar")), "no notice while the check is off");
@@ -631,7 +631,9 @@ async function checkUpdateCheck(client, origin) {
     return {
       button: !document.getElementById("updateOpen").hidden,
       command: document.getElementById("updateCommandText").textContent,
-      label: document.querySelector("#updateCommand [data-i18n]").textContent,
+      label: document.querySelector('#updateCommand [data-i18n="update.commandLabel"]').textContent,
+      note: document.getElementById("updateCommandNote").textContent,
+      noteShown: !!document.getElementById("updateCommandNote").getClientRects().length,
       text: document.getElementById("updateText").textContent,
       bar: document.getElementById("updateBar").getAttribute("aria-label"),
       dismiss: document.getElementById("updateDismiss").getAttribute("aria-label")
@@ -640,8 +642,11 @@ async function checkUpdateCheck(client, origin) {
   check(!command.button && command.command === "winget upgrade abooodbah.LeanMark",
     "a package manager install shows its command instead of the button");
   check(command.text === "バージョン 0.10.0 が公開されています。" &&
-    command.label === "パッケージ マネージャーでこのバージョンが利用できるようになったら、次を実行します:" && command.bar === "新しいバージョン" &&
+    command.label === "更新するには、次を実行します:" && command.bar === "新しいバージョン" &&
     command.dismiss === "閉じる", "the line is in Japanese " + JSON.stringify(command));
+  check(command.noteShown &&
+    command.note === "新しいバージョンがパッケージ マネージャーに届くまで数日かかることがあります。",
+    "the command says the package manager can lag behind GitHub");
   await openSettings();
   await clickSelector(client, '#settingsPanel input[name="settings-language"][value="zh-CN"]');
   check(await text("updateText") === "版本 0.10.0 已发布。" &&

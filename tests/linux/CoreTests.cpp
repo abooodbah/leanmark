@@ -829,8 +829,8 @@ void TestUpdateCheck() {
     Expect(up::ClassifyWindowsInstall(install) == InstallSource::ScoopGlobal,
            "Scoop's global root");
     Expect(std::string(up::UpgradeCommand(InstallSource::ScoopGlobal)) ==
-               "scoop update leanmark -g",
-           "a global Scoop install updates with -g");
+               "scoop update leanmark --global",
+           "a global Scoop install updates with --global");
     install.executable = "D:\\Tools\\scoop\\apps\\leandoc\\0.9.0\\LeanMark.exe";
     Expect(up::ClassifyWindowsInstall(install) == InstallSource::Unknown,
            "another app's Scoop folder is not LeanMark's");
