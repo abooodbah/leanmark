@@ -124,7 +124,12 @@ for (const guard of [
   /soup_message_get_status\(message\) == SOUP_STATUS_OK/,
   /g_task_run_in_thread\(task, OnUpdateRequest\)/,
   /update::RulesForLaunch\(/,
-  /if \(!found \|\| !state\.enabled\)/,
+  /update::KeepsAnswer\(state\.enabled, generation, state\.generation\)/,
+  /\+\+state\.generation;/,
+  /ReadUpdateValues\(false\);[\s\S]{0,400}?if \(!state\.enabled \|\| !update::CheckIsDue/,
+  /if \(!SaveUpdateCheckTime\(\)\) \{/,
+  /g_timeout_add_seconds\(update::kTimeoutSeconds[\s\S]{0,300}?g_cancellable_cancel\(current\.cancel\)/,
+  /soup_session_send\(session, message, cancel, &error\)/,
   /update::ShowsNotice\(/,
   /update::ReleaseUrl\(\*state\.found\)/,
   /"LEANMARK_VERSION"|LEANMARK_VERSION/
@@ -135,6 +140,10 @@ assert.doesNotMatch(host, /soup_cookie_jar|SOUP_TYPE_COOKIE_JAR|soup_cache_new/,
   "the update check keeps no cookie jar and no cache");
 assert.ok(host.indexOf("state.lastCheck = now;") < host.indexOf("g_task_run_in_thread"),
   "the time of a check is saved before its request");
+// Each update value is written alone; the general save never writes them.
+const saveStart = host.indexOf("void LinuxApp::SaveSettings() const {");
+const saveSettings = host.slice(saveStart, host.indexOf("\n}\n", saveStart));
+assert.doesNotMatch(saveSettings, /"Updates"/, "the general settings save must not write the update values");
 assert.match(host,
   /void LinuxApp::SaveSettings\(\) const \{[\s\S]*?g_key_file_load_from_file\(\s*settings, settingsPath/,
   "saving the settings loads the file first, keeping groups it does not write");

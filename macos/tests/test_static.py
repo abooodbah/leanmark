@@ -202,14 +202,22 @@ def main() -> int:
         "NSURLSessionResponseCancel",
         "willPerformHTTPRedirection",
         "completionHandler(nil);",
-        "if (!found || !_updateEnabled)",
+        "leanmark::update::KeepsAnswer(_updateEnabled, generation, _updateGeneration)",
+        "++_updateGeneration;",
+        '[request setValue:@"en" forHTTPHeaderField:@"Accept-Language"]',
+        "persistentDomainForName:_updateDomain",
+        "[self readUpdateValues:NO];",
+        "if (![self saveUpdateValue:@(static_cast<long long>(now)) forKey:LMUpdateCheckLastKey])",
         "leanmark::update::ShowsNotice(",
         "leanmark::update::ReleaseUrl(*found)",
         "!_updateRules.mayCheck",
-        "[self saveUpdateValues];\n    NSString *address",
+        "_updateStarted = YES;\n    _requestGeneration = _updateGeneration;",
     ], "update check")
     require(delegate.find("_updateLastCheck = now;") < delegate.find("dataTaskWithRequest"),
             "the time of a check is saved before its request")
+    require("boolForKey:LMUpdateCheckKey" not in delegate and
+            "objectForKey:LMUpdateCheckLastKey" not in delegate,
+            "the update values are read from the persistent domain only, never launch arguments")
     check_start = delegate.find("- (void)maybeCheckForUpdate {")
     check_end = delegate.find("didReceiveResponse:", check_start)
     session_at = delegate.find("sessionWithConfiguration:")

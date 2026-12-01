@@ -553,6 +553,38 @@ waitFor(ready, function () {
                   "and keeps nothing: the dropped version's release page does not open")
             check(len(server.requests) == before + 1, "and makes no second request in that launch")
 
+            # 7b. Turned off and on again while its request is in flight: the
+            #     answer still belongs to the check that was turned off, so it
+            #     shows nothing and keeps nothing.
+            server.release("v" + bump(version, 3))
+            server.delay = 3.0
+            before = len(server.requests)
+            app = launch(START + 26 * DAY, """
+waitFor(ready, function () {
+  later(1200, function () {
+    byId("settingsUpdateCheck").click();
+    byId("settingsUpdateCheck").click();
+    report("toggled", byId("settingsUpdateCheck").checked);
+    later(4500, function () {
+      report("state", state());
+      post("open-release|%s");
+      later(2000, quit);
+    });
+  });
+});
+""" % bump(version, 3), env=browser)
+            toggled = app.wait("LEANMARK_TEST", "toggled")
+            state = app.wait("LEANMARK_TEST", "state")
+            app.finish()
+            server.delay = 0.0
+            check(toggled is True and len(server.requests) == before + 1 and
+                  any(line.startswith("finished") for line in app.updates()),
+                  "the check was turned off and on again while its request was in flight")
+            check(state is not None and state["setting"] and not state["notice"] and
+                  opened_lines(1.0) == [],
+                  "an answer from before the check was turned off shows and keeps nothing, "
+                  "even though the check is on again")
+
             # 8. The release page, from a launch without a document: the check
             #    runs after the empty page, and only the page the host built
             #    opens. Turning the check off then forgets the version found:
@@ -676,6 +708,85 @@ waitFor(ready, function () {
             app.finish()
             check("Theme=dim" in user_settings.read_text(),
                   "a reader setting chosen in test mode is saved to the user's settings")
+
+            # 13. A test store must be the test's own: the user's settings file,
+            #     or a file that is not a key file, stops the launch.
+            refused = folder / "not-a-key-file.txt"
+            refused.write_text("this is not a key file\n", encoding="utf-8")
+            user_before = user_settings.read_text()
+            for target, name in ((user_settings, "the user's settings file"),
+                                 (refused, "a file that is not a key file")):
+                result = subprocess.run(
+                    [str(build), url, f"--update-check-store={target}", str(SIMPLE)],
+                    env=dict(os.environ, XDG_CONFIG_HOME=str(folder / "config"),
+                             LEANMARK_ASSETS_DIR=str(assets)),
+                    capture_output=True, text=True, timeout=30)
+                check(result.returncode == 2 and "--update-check-store" in result.stderr,
+                      f"{name} is refused as a test store ({result.returncode})")
+            check(user_settings.read_text() == user_before and
+                  refused.read_text() == "this is not a key file\n",
+                  "and neither file is changed")
+
+            # 14. Another LeanMark process turned the check off while this one
+            #     showed its line: dismissing writes only the dismissed
+            #     version and never puts this process's stale choice back.
+            store.write_text("[Updates]\nCheck=true\nLastCheck=0\nDismissed=\n", encoding="utf-8")
+            server.release("v" + bump(version, 5))
+            app = launch(START + 60 * DAY, WAIT_FOR_NOTICE % """
+    later(2500, function () {
+      byId("updateDismiss").click();
+      later(800, quit);
+    });""")
+            state = app.wait("LEANMARK_TEST", "state")
+            text = store.read_text(encoding="utf-8").replace("Check=true", "Check=false")
+            store.write_text(text, encoding="utf-8")
+            app.finish()
+            values = store_values(store)
+            check(state is not None and state["notice"] and values.get("check") == "false" and
+                  values.get("dismissed") == bump(version, 5),
+                  f"a dismissal keeps another process's choice ({values})")
+
+            # 15. Another LeanMark process checked today: turning the check on
+            #     reads the time again first, so no second request is made.
+            store.write_text("[Updates]\nCheck=false\nLastCheck=0\nDismissed=\n", encoding="utf-8")
+            before = len(server.requests)
+            app = launch(START + 70 * DAY, """
+waitFor(ready, function () {
+  report("ready", state());
+  later(2000, function () {
+    byId("settingsUpdateCheck").click();
+    later(2500, function () { report("state", state()); quit(); });
+  });
+});
+""")
+            ready_state = app.wait("LEANMARK_TEST", "ready")
+            text = store.read_text(encoding="utf-8").replace("LastCheck=0", f"LastCheck={START + 70 * DAY - 60}")
+            store.write_text(text, encoding="utf-8")
+            state = app.wait("LEANMARK_TEST", "state")
+            app.finish()
+            check(ready_state is not None and not ready_state["setting"] and
+                  state is not None and state["setting"] and len(server.requests) == before and
+                  "started" not in app.updates(),
+                  "the time another process saved is read again before deciding: no request")
+
+            # 16. A store whose time cannot be saved (its folder is a file, so
+            #     not even root can write it): turning the check on makes no
+            #     request.
+            blocker = folder / "blocker"
+            blocker.write_text("a file where the store's folder should be\n", encoding="utf-8")
+            before = len(server.requests)
+            app = Launch(build, assets, folder, """
+waitFor(ready, function () {
+  byId("settingsUpdateCheck").click();
+  later(2500, function () { report("state", state()); quit(); });
+});
+""", [url, f"--update-check-now={START + 80 * DAY}",
+      f"--update-check-store={blocker / 'updates.ini'}"])
+            state = app.wait("LEANMARK_TEST", "state")
+            app.finish()
+            check(state is not None and state["setting"] and len(server.requests) == before and
+                  "not-started time-not-saved" in app.updates(),
+                  f"when the time cannot be saved, there is no check ({app.updates()})")
 
             # 12. None of these launches touched the user's own update values.
             text = user_settings.read_text()

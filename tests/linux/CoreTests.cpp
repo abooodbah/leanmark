@@ -707,6 +707,12 @@ void TestUpdateCheck() {
            "a dismissed version is not shown");
     Expect(up::ShowsNotice(true, up::Version{0, 10, 1}, "0.10.0"),
            "a later version than the dismissed one shows");
+    // An answer is kept only while the check is on and was not turned off
+    // since its request started, even if it was turned on again meanwhile.
+    Expect(up::KeepsAnswer(true, 3, 3), "an answer to the current check is kept");
+    Expect(!up::KeepsAnswer(false, 3, 3), "an answer after the check was turned off is dropped");
+    Expect(!up::KeepsAnswer(true, 3, 4),
+           "an answer after the check was turned off and on again is dropped");
 
     // At most one request a day, with the clock injected.
     const std::int64_t day = up::kIntervalSeconds;
@@ -768,6 +774,8 @@ void TestUpdateCheck() {
     Expect(!up::IsPackagedResult(15700) && !up::IsPackagedResult(87),
            "APPMODEL_ERROR_NO_PACKAGE, or an error, means unpackaged");
     install.packaged = false;
+    install.localAppData = "C:\\Users\\Ana\\AppData\\Local";
+    install.programFiles = "C:\\Program Files";
     install.executable = "C:\\Users\\Ana\\AppData\\Local\\Microsoft\\WinGet\\Packages\\"
                          "abooodbah.LeanMark_Microsoft.Winget.Source_8wekyb3d8bbwe\\"
                          "LeanMark-v0.9.0-windows-x64\\LeanMark.exe";
@@ -776,6 +784,20 @@ void TestUpdateCheck() {
                          "abooodbah.LeanMark_Microsoft.Winget.Source_8wekyb3d8bbwe\\LeanMark.exe";
     Expect(up::ClassifyWindowsInstall(install) == InstallSource::Winget,
            "winget's machine-wide package folder");
+    install.executable = "D:\\Copies\\WinGet\\Packages\\"
+                         "abooodbah.LeanMark_Microsoft.Winget.Source_8wekyb3d8bbwe\\LeanMark.exe";
+    Expect(up::ClassifyWindowsInstall(install) == InstallSource::Unknown,
+           "winget's folder name copied elsewhere is not winget");
+    install.executable = "C:\\Users\\Ana\\Desktop\\Microsoft\\WinGet\\Packages\\"
+                         "abooodbah.LeanMark_Microsoft.Winget.Source_8wekyb3d8bbwe\\LeanMark.exe";
+    Expect(up::ClassifyWindowsInstall(install) == InstallSource::Unknown,
+           "winget's folder only counts under LOCALAPPDATA or ProgramFiles");
+    install.localAppData.clear();
+    install.programFiles.clear();
+    install.executable = "C:\\Program Files\\WinGet\\Packages\\"
+                         "abooodbah.LeanMark_Microsoft.Winget.Source_8wekyb3d8bbwe\\LeanMark.exe";
+    Expect(up::ClassifyWindowsInstall(install) == InstallSource::Unknown,
+           "without the folders from the environment, winget is not certain");
     install.executable = "C:\\Users\\Ana\\AppData\\Local\\Microsoft\\WinGet\\Packages\\"
                          "abooodbah.LeanDoc_Microsoft.Winget.Source_8wekyb3d8bbwe\\LeanMark.exe";
     Expect(up::ClassifyWindowsInstall(install) == InstallSource::Unknown,
@@ -804,7 +826,11 @@ void TestUpdateCheck() {
     Expect(up::ClassifyWindowsInstall(install) == InstallSource::Unknown,
            "another Scoop root is not ours");
     install.scoopGlobalRoot = "D:\\Tools\\scoop";
-    Expect(up::ClassifyWindowsInstall(install) == InstallSource::Scoop, "Scoop's global root");
+    Expect(up::ClassifyWindowsInstall(install) == InstallSource::ScoopGlobal,
+           "Scoop's global root");
+    Expect(std::string(up::UpgradeCommand(InstallSource::ScoopGlobal)) ==
+               "scoop update leanmark -g",
+           "a global Scoop install updates with -g");
     install.executable = "D:\\Tools\\scoop\\apps\\leandoc\\0.9.0\\LeanMark.exe";
     Expect(up::ClassifyWindowsInstall(install) == InstallSource::Unknown,
            "another app's Scoop folder is not LeanMark's");

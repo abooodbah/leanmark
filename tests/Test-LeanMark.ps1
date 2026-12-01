@@ -179,20 +179,30 @@ function Test-StaticInvariants {
         'WinHttpOpen\(userAgent\.c_str\(\)',
         'update::kMaximumResponseBytes',
         'status == HTTP_STATUS_OK',
-        'std::thread\(\[window, endpoint\]',
+        'std::thread\(\[result, window, endpoint\]',
+        'WINHTTP_OPTION_AUTOLOGON_POLICY, &logon',
+        'GetTickCount64\(\) \+ update::kTimeoutSeconds \* 1000ull',
+        'PostMessageW\(window, kUpdateFinishedMessage, 0, 0\)',
         'RulesForLaunch\(\s*false, testHook',
         'LEANMARK_TEST_DEVTOOLS_PORT"\)\.empty\(\) \|\| updateOptions\.testHook',
         'kUpdateTestStoreRoot\[\] = L"Software\\\\LeanMark-tests"',
-        'if \(!found \|\| !updateEnabled_\)',
+        'leanmark::update::KeepsAnswer\(updateEnabled_, updateStartedGeneration_,',
+        '\+\+updateGeneration_;',
         'leanmark::update::ShowsNotice\(updateEnabled_, updateFound_, updateDismissed_\)',
         'FindResourceW\(nullptr, MAKEINTRESOURCEW\(1\), RT_VERSION\)',
-        'GetCurrentPackageFullName\(&length, nullptr\)',
+        'GetCurrentPackageFullName\(&packageNameLength, nullptr\)',
         'leanmark::update::ReleaseUrl\(\*updateFound_\)'
     )) { Assert-Match $app $guard "Update check guard is missing: $guard" }
     Assert-NotMatch $app 'GetFileVersionInfo|VerQueryValue' 'The version line must not load version.dll.'
-    Assert-Match $app '(?s)updateLastCheck_ = now;\s*SaveUpdateValues\(\);.{0,200}?std::thread\(\[window, endpoint\]' 'The time of a check must be saved before its request starts.'
+    Assert-Match $app '(?s)ReadUpdateValues\(false\);.{0,600}?updateLastCheck_ = now;\s*if \(!SaveUpdateCheckTime\(\)\) \{\s*return;\s*\}.{0,700}?std::thread\(\[result, window, endpoint\]' 'The choice and time must be read again, and the time saved, before a request starts; no check when it cannot be saved.'
+    $saveSettings = [regex]::Match($app, '(?s)void LeanMarkApp::SaveSettings\(\) \{.*?\r?\n\}').Value
+    Assert-NotMatch $saveSettings 'UpdateCheck|UpdateDismissed|WriteUpdateValue' 'The general settings save must not write the update values.'
+    Assert-NotMatch $app 'reinterpret_cast<std::string\*>\(lParam\)' 'A window message must not carry a heap pointer.'
+    $run = [regex]::Match($app, '(?s)int LeanMarkApp::Run\(HINSTANCE instance, int showCommand\) \{.*?\r?\n\}').Value
+    Assert-NotMatch $run 'DetectInstallSource|EnvironmentValue' 'Start-up asks only for the package identity.'
+    Assert-Match $app '(?s)void LeanMarkApp::SendUpdate\(\) \{.{0,200}?DetectInstallSource\(\);' 'Install sources are probed when a notice is about to show.'
     Assert-Match $app '(?s)if \(leanmark::update::CheckAvailable\(installSource_\)\) \{\s*host \+= ",\\"updateCheck' 'A Store install must not be offered the update check.'
-    Assert-Match $app '(?s)void LeanMarkApp::WriteUpdateValues\(HKEY key\) const \{\s*if \(!leanmark::update::CheckAvailable\(installSource_\)\)' 'A Store install must not save update values.'
+    Assert-Match $app '(?s)bool LeanMarkApp::WriteUpdateValue\(\s*const wchar_t\* name, DWORD type, const void\* data, DWORD bytes\) \{\s*if \(!leanmark::update::CheckAvailable\(installSource_\)\)' 'A Store install must not save update values.'
     Assert-Match $main 'rfind\(L"--update-check-", 0\) == 0\) \{\s*update\.testHook = true;' 'Every --update-check-* argument must put the launch in test mode.'
     Write-TestPass 'optional update check: delay-loaded WinHTTP, one bounded request, test mode, no Store check'
 

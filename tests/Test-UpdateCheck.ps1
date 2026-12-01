@@ -14,15 +14,17 @@ param(
 # - With the check off: no request, LeanMark.exe has no TCP connection, and
 #   winhttp.dll, delay-loaded for the check, is never loaded.
 # - With the check on: one request at the first launch, none an hour later,
-#   one a day later, each only with the fixed User-Agent and no cookie, no
+#   one a day later, each with exactly the fixed User-Agent and Accept and
+#   WinHTTP's Host and Connection headers, no
 #   connection from LeanMark.exe to any other address, winhttp.dll loaded
 #   only in the launches that checked, and the time saved in the test store
 #   before the request. The first launch also reads the page through the
 #   DevTools test hook: the version line names package.json's version, the
 #   notice shows the release page button, and dismissing it is saved.
-# - The DevTools test hook alone (as the DOM and launch-time tests use it)
-#   runs no check: the setting shows off whatever the user chose, and
-#   LeanMark.exe makes no connection.
+# - The DevTools test hook without a test address (as the DOM and
+#   launch-time tests launch) runs no check: the setting shows off whatever
+#   the user chose, and LeanMark.exe makes no connection. Every launch gets
+#   a test store; Start-LeanMarkProcess adds one when a test passes none.
 # - The user's own UpdateCheck, UpdateCheckLast, and UpdateDismissed under
 #   HKCU\Software\LeanMark are exactly as before the run.
 
@@ -287,24 +289,34 @@ try {
         $problems.Add('a day later: the check time was not saved in the test store')
     }
 
-    # 5. The DevTools test hook alone, as the DOM and launch-time tests use
-    # it: test mode with the values in memory, so the setting is off and no
-    # check runs, whatever the user chose.
+    # 5. The DevTools test hook without a test address, as the DOM and
+    # launch-time tests launch: test mode, with an empty test store from
+    # Start-LeanMarkProcess, so the setting is off and no check runs,
+    # whatever the user chose.
     $devTools = Get-FreeLoopbackPort
-    $page = Invoke-Launch -Name 'DevTools hook only' -ExpectedRequests 2 -ExpectWinHttp $false -DevToolsPort $devTools -Arguments @() -Page {
+    $page = Invoke-Launch -Name 'DevTools hook, no test address' -ExpectedRequests 2 -ExpectWinHttp $false -DevToolsPort $devTools -Arguments @() -Page {
         param($process)
         Read-Page $devTools $readSettings | ConvertFrom-Json
     }
     if ($null -eq $page -or $page.setting -or -not $page.settingShown -or $page.notice -or $page.version -ne "LeanMark $version") {
-        $problems.Add(('DevTools hook only: expected the setting shown and off, no notice, and the version line ({0})' -f ($page | ConvertTo-Json -Compress)))
+        $problems.Add(('DevTools hook, no test address: expected the setting shown and off, no notice, and the version line ({0})' -f ($page | ConvertTo-Json -Compress)))
     }
 
+    # The whole header set: the fixed User-Agent and Accept, and only the
+    # transport headers WinHTTP adds; no cookie, no credentials, no language.
+    $allowedHeaders = @('host', 'user-agent', 'accept', 'connection')
     foreach ($request in @(Get-RequestLines $requestLog)) {
-        if ($request -notmatch '^GET /latest HTTP/1\.1 ' -or
-            $request -notmatch '(?i)\| User-Agent: LeanMark-update-check( \||$)' -or
-            $request -notmatch '(?i)\| Accept: application/vnd\.github\+json( \||$)' -or
-            $request -match '(?i)\| Cookie:') {
-            $problems.Add(('unexpected request: {0}' -f $request))
+        $parts = @($request -split ' \| ')
+        $headers = @{}
+        foreach ($line in @($parts | Select-Object -Skip 1)) {
+            $colon = $line.IndexOf(':')
+            if ($colon -gt 0) { $headers[$line.Substring(0, $colon).Trim().ToLowerInvariant()] = $line.Substring($colon + 1).Trim() }
+        }
+        $extra = @($headers.Keys | Where-Object { $allowedHeaders -notcontains $_ })
+        if ($parts[0] -ne 'GET /latest HTTP/1.1' -or $headers['user-agent'] -cne 'LeanMark-update-check' -or
+            $headers['accept'] -cne 'application/vnd.github+json' -or -not $headers.ContainsKey('host') -or
+            $extra.Count -gt 0) {
+            $problems.Add(('unexpected request: {0} (other headers: {1})' -f $request, ($extra -join ', ')))
         }
     }
 } finally {
