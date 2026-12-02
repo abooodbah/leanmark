@@ -3,6 +3,19 @@
 All notable LeanMark changes are recorded here. The project follows semantic
 versioning.
 
+## [Unreleased]
+
+### Added
+
+- A Linux AppImage, `LeanMark-vX-linux-x86_64.AppImage`, with a `.sha256`
+  and a build provenance attestation, made from the same build as the
+  `.deb`. It holds LeanMark only and uses the system's GTK 4 and WebKitGTK
+  6.0; when they are missing it exits with a message that names the
+  packages to install. It needs glibc 2.34 and the C++ library of GCC 13
+  or newer, so not Debian 12 or Ubuntu 22.04. CI runs it in clean
+  Ubuntu 24.04, Fedora 45 and Arch Linux containers. The `.deb` is built
+  and packaged as before.
+
 ## [0.10.0] - 2026-12-01
 
 ### Added

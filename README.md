@@ -288,6 +288,24 @@ metadata, the application icon, and the offline reader assets. It advertises
 Markdown support to the desktop without forcibly replacing an existing default
 application.
 
+Releases after 0.10.0 also carry `LeanMark-vX-linux-x86_64.AppImage` for other
+x86-64 distributions. It holds LeanMark only and uses the system's GTK 4 and
+WebKitGTK 6.0, so install those first (Fedora: `sudo dnf install gtk4
+webkitgtk6.0`; Arch Linux: `sudo pacman -S gtk4 webkitgtk-6.0`), then:
+
+~~~sh
+chmod +x LeanMark-vX-linux-x86_64.AppImage
+./LeanMark-vX-linux-x86_64.AppImage notes.md
+~~~
+
+It needs glibc 2.34 or newer, the C++ library of GCC 13 or newer
+(`GLIBCXX_3.4.32`), and a distribution that packages WebKitGTK 6.0. Debian 12
+and Ubuntu 22.04 ship the older one of GCC 12, so it is not for them. If GTK
+4 or WebKitGTK 6.0 is missing it exits with a message that names the package to
+install. It does not add a menu entry or file association; a tool such as
+Gear Lever or AppImageLauncher can do that. CI runs it in clean Ubuntu 24.04,
+Fedora 45 and Arch Linux containers.
+
 ### macOS universal preview
 
 The ZIP contains <code>LeanMark.app</code> with native Intel and Apple-silicon

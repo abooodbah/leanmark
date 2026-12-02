@@ -1,0 +1,98 @@
+#!/bin/sh
+# Entry point of the LeanMark AppImage. The AppImage carries LeanMark only;
+# GTK 4, WebKitGTK 6.0 and libsoup 3 come from the system, as they do for the
+# .deb (scripts/package-appimage.sh says why). Before it starts LeanMark, this
+# script checks that those libraries and a new enough C library are present,
+# so that a system without them gets a message that names the packages to
+# install instead of a loader error or nothing at all.
+#
+# scripts/package-appimage.sh fills in the two @...@ values from the binary.
+
+here=${APPDIR:-$(dirname -- "$(readlink -f -- "$0")")}
+glibc_floor=@GLIBC_FLOOR@
+libraries="@SYSTEM_LIBRARIES@"
+
+# LeanMark looks for its reader assets in /usr/share/leanmark/assets first, so
+# a system that also has the .deb installed would otherwise serve that
+# version's assets to this binary.
+LEANMARK_ASSETS_DIR="$here/usr/share/leanmark/assets"
+export LEANMARK_ASSETS_DIR
+
+# True when version $1 is at least version $2, comparing MAJOR.MINOR only.
+at_least() {
+  have_major=${1%%.*}
+  have_minor=${1#*.}
+  have_minor=${have_minor%%[!0-9]*}
+  need_major=${2%%.*}
+  need_minor=${2#*.}
+  need_minor=${need_minor%%[!0-9]*}
+  [ "$have_major" -gt "$need_major" ] ||
+    { [ "$have_major" -eq "$need_major" ] && [ "${have_minor:-0}" -ge "$need_minor" ]; }
+}
+
+# True when the dynamic loader can find library $1. The usual directories
+# are checked first; the loader cache only when they do not have it.
+have_library() {
+  saved_ifs=$IFS
+  IFS=:
+  for directory in ${LD_LIBRARY_PATH:-} /usr/lib/x86_64-linux-gnu /lib/x86_64-linux-gnu \
+      /usr/lib64 /lib64 /usr/lib /lib; do
+    if [ -n "$directory" ] && [ -e "$directory/$1" ]; then
+      IFS=$saved_ifs
+      return 0
+    fi
+  done
+  IFS=$saved_ifs
+  for ldconfig in /sbin/ldconfig /usr/sbin/ldconfig /usr/bin/ldconfig; do
+    if [ -x "$ldconfig" ]; then
+      "$ldconfig" -p 2>/dev/null | grep -q "^[[:space:]]*$1 " && return 0
+      return 1
+    fi
+  done
+  return 1
+}
+
+problem=""
+glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null)
+glibc=${glibc#glibc }
+case $glibc in
+  [0-9]*.[0-9]*)
+    if ! at_least "$glibc" "$glibc_floor"; then
+      problem="LeanMark needs the GNU C library $glibc_floor or newer; this system has $glibc."
+    fi
+    ;;
+esac
+
+if [ -z "$problem" ]; then
+  missing=""
+  for library in $libraries; do
+    have_library "$library" || missing="$missing $library"
+  done
+  if [ -n "$missing" ]; then
+    problem="LeanMark uses GTK 4 and WebKitGTK 6.0 from your system, and these libraries were not found:$missing
+
+Install them with your package manager, then start LeanMark again:
+  Ubuntu, Debian:  sudo apt install libgtk-4-1 libwebkitgtk-6.0-4
+  Fedora:          sudo dnf install gtk4 webkitgtk6.0
+  Arch Linux:      sudo pacman -S gtk4 webkitgtk-6.0
+  openSUSE:        sudo zypper install libgtk-4-1 libwebkitgtk-6_0-4"
+  fi
+fi
+
+if [ -n "$problem" ]; then
+  printf '%s\n' "$problem" >&2
+  # Started from a file manager there is no terminal to read, so show the
+  # message with the first desktop tool that exists.
+  if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    if command -v zenity >/dev/null 2>&1; then
+      zenity --error --title=LeanMark --no-wrap --text="$problem" >/dev/null 2>&1
+    elif command -v kdialog >/dev/null 2>&1; then
+      kdialog --title LeanMark --error "$problem" >/dev/null 2>&1
+    elif command -v notify-send >/dev/null 2>&1; then
+      notify-send --app-name=LeanMark "LeanMark cannot start" "$problem" >/dev/null 2>&1
+    fi
+  fi
+  exit 127
+fi
+
+exec "$here/usr/bin/leanmark" "$@"
