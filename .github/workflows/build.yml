@@ -196,8 +196,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            appstream build-essential cmake dbus-x11 libgtk-4-dev \
-            libwebkitgtk-6.0-dev ninja-build pkg-config xvfb
+            appstream build-essential cmake dbus-x11 desktop-file-utils \
+            libgtk-4-dev libwebkitgtk-6.0-dev ninja-build pkg-config xvfb
 
       - name: Install pinned reader assets
         shell: bash
@@ -251,6 +251,25 @@ jobs:
             --build-dir "${RUNNER_TEMP}/leanmark-linux-package" \
             --output-dir "${GITHUB_WORKSPACE}/release"
 
+      - name: Create and check the AppImage from the same build tree
+        shell: bash
+        run: |
+          bash ./scripts/package-appimage.sh \
+            --version "${{ steps.package.outputs.version }}" \
+            --build-dir "${RUNNER_TEMP}/leanmark-linux-package" \
+            --output-dir "${GITHUB_WORKSPACE}/release"
+          appdir="${RUNNER_TEMP}/leanmark-linux-package/AppDir"
+          desktop-file-validate "$appdir/io.github.abooodbah.leanmark.desktop"
+          appstreamcli validate --no-net --pedantic \
+            "$appdir/usr/share/metainfo/io.github.abooodbah.leanmark.appdata.xml"
+          # The AppImage's binary is the .deb's: same tree, stripped the same way.
+          deb_root=$(mktemp -d)
+          dpkg-deb -x "release/LeanMark-v${{ steps.package.outputs.version }}-linux-x86_64.deb" "$deb_root"
+          cmp "$deb_root/usr/bin/leanmark" "$appdir/usr/bin/leanmark" || {
+            echo "The AppImage's usr/bin/leanmark differs from the .deb's." >&2
+            exit 1
+          }
+
       - name: Upload Linux package
         uses: actions/upload-artifact@v7
         with:
@@ -258,8 +277,46 @@ jobs:
           path: |
             release/*.deb
             release/*.deb.sha256
+            release/*.AppImage
+            release/*.AppImage.sha256
           if-no-files-found: error
           retention-days: 30
+
+  appimage-lifecycle:
+    name: AppImage lifecycle (${{ matrix.distribution }})
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distribution: Ubuntu 24.04
+            image: ubuntu:24.04
+          - distribution: Fedora 45
+            image: fedora:45
+          - distribution: Arch Linux
+            image: archlinux:base-20261129.0.632636
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Download the AppImage
+        uses: actions/download-artifact@v7
+        with:
+          pattern: LeanMark-v*-linux-x86_64
+          path: release
+          merge-multiple: true
+
+      - name: Run the AppImage in a clean ${{ matrix.image }} container
+        shell: bash
+        run: |
+          # WebKit's bwrap sandbox needs unprivileged user namespaces.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          appimage=$(ls release/*.AppImage | head -1)
+          docker run --rm --privileged -v "$PWD:/w" -w /w "${{ matrix.image }}" \
+            bash tests/linux/Test-AppImageLifecycle.sh "$appimage"
 
   macos:
     name: macOS universal preview
@@ -398,6 +455,8 @@ jobs:
             "LeanMark-v${LEANMARK_VERSION}-windows-x64.zip.sha256"
             "LeanMark-v${LEANMARK_VERSION}-linux-x86_64.deb"
             "LeanMark-v${LEANMARK_VERSION}-linux-x86_64.deb.sha256"
+            "LeanMark-v${LEANMARK_VERSION}-linux-x86_64.AppImage"
+            "LeanMark-v${LEANMARK_VERSION}-linux-x86_64.AppImage.sha256"
             "LeanMark-v${LEANMARK_VERSION}-macos-universal-preview.zip"
             "LeanMark-v${LEANMARK_VERSION}-macos-universal-preview.zip.sha256"
             "LeanMark-v${LEANMARK_VERSION}-macos-universal-preview.zip.metadata.json"
@@ -432,6 +491,7 @@ jobs:
           subject-path: |
             release-assets/*.zip
             release-assets/*.deb
+            release-assets/*.AppImage
 
       - name: Publish the GitHub Release
         shell: bash
