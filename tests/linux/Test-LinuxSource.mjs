@@ -159,4 +159,44 @@ assert.match(desktop, /^Exec=leanmark %F$/m);
 assert.match(desktop, /^MimeType=text\/markdown;text\/x-markdown;$/m);
 assert.match(metainfo, /<id>io\.github\.abooodbah\.leanmark<\/id>/);
 
+// The AppImage: made in the linux job from the tree the .deb was built from,
+// uploaded with the .deb, tested in clean containers, and required, checked
+// and attested by the release job like every other asset.
+const workflow = await read(".github/workflows/build.yml");
+const job = (name) => {
+  const start = workflow.search(new RegExp(`^  ${name}:\\n`, "m"));
+  assert.ok(start >= 0, `build.yml has no ${name} job`);
+  const rest = workflow.slice(start + 1);
+  const next = rest.search(/^  [a-z][a-z0-9-]*:\n/m);
+  return next < 0 ? rest : rest.slice(0, next);
+};
+const linuxJob = job("linux");
+const packageBuildDir = linuxJob.match(
+  /package-linux\.sh[\s\S]*?--build-dir "([^"]+)"/);
+assert.ok(packageBuildDir, "the linux job must build the .deb with --build-dir");
+assert.match(linuxJob,
+  new RegExp(`package-appimage\\.sh[\\s\\S]*?--build-dir "${packageBuildDir[1].replace(/[$.{}]/g, "\\$&")}"`),
+  "the linux job must make the AppImage from the .deb's build tree");
+assert.match(linuxJob,
+  /path: \|\n\s+release\/\*\.deb\n\s+release\/\*\.deb\.sha256\n\s+release\/\*\.AppImage\n\s+release\/\*\.AppImage\.sha256\n/,
+  "the linux job must upload the .deb and the AppImage, each with its .sha256");
+const lifecycleJob = job("appimage-lifecycle");
+assert.match(lifecycleJob, /needs: linux/, "appimage-lifecycle must test the linux job's AppImage");
+for (const image of ["ubuntu:24.04", "fedora:45", "archlinux:"]) {
+  assert.ok(lifecycleJob.includes(`image: ${image}`),
+    `appimage-lifecycle must run in a clean ${image} container`);
+}
+assert.match(lifecycleJob, /tests\/linux\/Test-AppImageLifecycle\.sh/,
+  "appimage-lifecycle must run tests/linux/Test-AppImageLifecycle.sh");
+const releaseJob = job("release");
+for (const asset of [
+  "LeanMark-v${LEANMARK_VERSION}-linux-x86_64.AppImage",
+  "LeanMark-v${LEANMARK_VERSION}-linux-x86_64.AppImage.sha256"
+]) {
+  assert.ok(releaseJob.includes(`"${asset}"`),
+    `the release job must require the asset ${asset}`);
+}
+assert.match(releaseJob, /subject-path: \|[^\n]*\n(?:\s+release-assets\/\S+\n)*\s+release-assets\/\*\.AppImage\n/,
+  "the release job must attest release-assets/*.AppImage");
+
 console.log("LeanMark Linux source policy checks passed.");
