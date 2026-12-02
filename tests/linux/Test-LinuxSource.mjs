@@ -178,6 +178,9 @@ assert.match(linuxJob,
   new RegExp(`package-appimage\\.sh[\\s\\S]*?--build-dir "${packageBuildDir[1].replace(/[$.{}]/g, "\\$&")}"`),
   "the linux job must make the AppImage from the .deb's build tree");
 assert.match(linuxJob,
+  /dpkg-deb -x [^\n]*\.deb"? "\$deb_root"\n\s+cmp "\$deb_root\/usr\/bin\/leanmark" "\$appdir\/usr\/bin\/leanmark"/,
+  "the linux job must check that the AppImage's binary is the .deb's");
+assert.match(linuxJob,
   /path: \|\n\s+release\/\*\.deb\n\s+release\/\*\.deb\.sha256\n\s+release\/\*\.AppImage\n\s+release\/\*\.AppImage\.sha256\n/,
   "the linux job must upload the .deb and the AppImage, each with its .sha256");
 const lifecycleJob = job("appimage-lifecycle");
