@@ -21,8 +21,13 @@ open in a tab.*
 
 ![LeanMark's diagram viewer showing a Mermaid flowchart enlarged to fit the window, with zoom controls](docs/images/leanmark-diagram-viewer.png)
 
-*New in 0.4.0: the expand button in a diagram's corner opens it full-window,
-fitted and zoomable. Captured from the Linux build.*
+*The expand button in a diagram's corner opens it full-window, fitted and
+zoomable.*
+
+![LeanMark showing inline and display math in the Dusk theme, with the settings panel open beside the document](docs/images/leanmark-settings.png)
+
+*Math typeset offline with the bundled KaTeX, beside the settings panel for
+theme, text width, zoom and language.*
 
 Most Markdown tools are editors. VS Code, Typora, Obsidian, and MarkText are
 built for writing, and most of them run on Electron. LeanMark is for reading.
@@ -215,6 +220,8 @@ runtime-verified on Windows 11 for 0.6.0, from a CI build of the same source.
 WebView2 window on Windows 11, from a CI build of the fix branch. 0.8.0
 was tested in CI only. 0.9.0 also passed the runtime and DOM suites on
 Windows 11 against a local build of the same source.
+0.10.0 passed the Windows, Linux and macOS suites in CI, and its update check
+was also tried on a Windows 11 laptop.
 Windows ARM64, Linux ARM64, and distro-independent Linux packages are not part
 of this release.
 

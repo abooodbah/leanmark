@@ -1,0 +1,108 @@
+name: Capture screenshots
+
+# Builds LeanMark from the chosen branch on a Windows runner and captures the
+# README, website and Microsoft Store screenshots from a real LeanMark window,
+# using docs/images/screenshot-source/capture-windows.ps1. The social preview
+# is then drawn again from brand/social-preview.html with the new window
+# screenshot. Run it from the Actions tab; the PNGs are in the run's
+# "screenshots" artifact. Nothing is committed or published by the workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      store:
+        description: Also capture the 1920x1080 Microsoft Store screenshots
+        required: true
+        default: false
+        type: boolean
+      print:
+        description: Also print each PNG as base64 in the log, for machines that cannot download artifacts
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows x64 screenshots
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Add MSBuild to PATH
+        uses: microsoft/setup-msbuild@v3
+
+      - name: Build LeanMark
+        shell: pwsh
+        run: ./scripts/build.ps1 -Configuration Release -Platform x64
+
+      - name: Capture the LeanMark window
+        shell: pwsh
+        env:
+          LEANMARK_STORE: ${{ inputs.store }}
+        run: |
+          $arguments = @{
+            ExePath = './dist/LeanMark.exe'
+            OutputDirectory = './screenshots'
+            ScreenWidth = 1920
+            ScreenHeight = 1080
+          }
+          if ($env:LEANMARK_STORE -eq 'true') { $arguments.Store = $true }
+          ./docs/images/screenshot-source/capture-windows.ps1 @arguments
+
+      - name: Draw the social preview
+        shell: pwsh
+        run: |
+          Copy-Item ./screenshots/leanmark-window.png ./site/assets/leanmark-window.png -Force
+          ./scripts/build-brand-assets.ps1
+          Copy-Item ./site/assets/social-preview.png ./screenshots/social-preview.png -Force
+
+      - name: List the images
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding UTF8 -Value @(
+            '| File | Size | Bytes | SHA-256 |', '| --- | --- | ---: | --- |')
+          Get-ChildItem ./screenshots -Filter *.png | Sort-Object Name | ForEach-Object {
+            $image = [System.Drawing.Image]::FromFile($_.FullName)
+            try {
+              $line = '| {0} | {1}x{2} | {3:N0} bytes | {4} |' -f $_.Name, $image.Width, $image.Height,
+                $_.Length, (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
+            } finally { $image.Dispose() }
+            Write-Host $line
+            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $line -Encoding UTF8
+          }
+
+      # Each file is printed between BEGIN and END lines in 4,000-character
+      # lines; join them and decode, then compare with the SHA-256 above.
+      - name: Print the images as base64
+        if: ${{ inputs.print }}
+        shell: pwsh
+        run: |
+          Get-ChildItem ./screenshots -Filter *.png | Sort-Object Name | ForEach-Object {
+            $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
+            Write-Host ('BEGIN-PNG {0}' -f $_.Name)
+            for ($at = 0; $at -lt $text.Length; $at += 4000) {
+              Write-Host ('B64 ' + $text.Substring($at, [Math]::Min(4000, $text.Length - $at)))
+            }
+            Write-Host ('END-PNG {0}' -f $_.Name)
+          }
+
+      - name: Upload screenshots
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: screenshots/
+          if-no-files-found: error
+          retention-days: 30
