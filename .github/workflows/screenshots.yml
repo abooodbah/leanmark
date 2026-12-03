@@ -8,16 +8,12 @@ name: Capture screenshots
 # "screenshots" artifact. Nothing is committed or published by the workflow.
 
 on:
-  # TEMPORARY: lets the branch run before the workflow is on main.
-  push:
-    branches:
-      - docs/refresh-readme-site-screenshots
   workflow_dispatch:
     inputs:
       store:
         description: Also capture the 1920x1080 Microsoft Store screenshots
         required: true
-        default: true
+        default: false
         type: boolean
       print:
         description: Also print each PNG as base64 in the log, for machines that cannot download artifacts
@@ -54,7 +50,7 @@ jobs:
       - name: Capture the LeanMark window
         shell: pwsh
         env:
-          LEANMARK_STORE: ${{ github.event_name == 'push' || inputs.store }}
+          LEANMARK_STORE: ${{ inputs.store }}
         run: |
           $arguments = @{
             ExePath = './dist/LeanMark.exe'
@@ -91,7 +87,7 @@ jobs:
       # Each file is printed between BEGIN and END lines in 4,000-character
       # lines; join them and decode, then compare with the SHA-256 above.
       - name: Print the images as base64
-        if: ${{ github.event_name == 'push' || inputs.print }}
+        if: ${{ inputs.print }}
         shell: pwsh
         run: |
           Get-ChildItem ./screenshots -Filter *.png | Sort-Object Name | ForEach-Object {
