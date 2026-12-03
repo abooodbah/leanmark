@@ -94,8 +94,8 @@
             anything from the internet.
           </p>
           <p class="hero-lead">
-            Tables, task lists, and Mermaid diagrams render offline. LeanMark
-            uses the system web view, with no bundled browser.
+            Tables, task lists, Mermaid diagrams, and math render offline.
+            LeanMark uses the system web view, with no bundled browser.
           </p>
           <div class="hero-actions">
             <a class="button button-large button-primary"
@@ -126,7 +126,7 @@
                height="853"
                alt="LeanMark displaying a local Markdown document with a Mermaid flowchart and document outline."
                fetchpriority="high">
-          <figcaption>A real local document rendered by LeanMark.</figcaption>
+          <figcaption>A real local document rendered by LeanMark on Windows.</figcaption>
         </figure>
       </div>
     </section>
@@ -141,11 +141,11 @@
           </div>
           <div>
             <dt>~74 ms</dt>
-            <dd>Windows baseline: native window visible</dd>
+            <dd>Windows baseline, 0.3.0: native window visible</dd>
           </div>
           <div>
             <dt>~97 MiB</dt>
-            <dd>Windows baseline: full-process peak private memory</dd>
+            <dd>Windows baseline, 0.3.0: full-process peak private memory</dd>
           </div>
           <div>
             <dt>MIT</dt>
@@ -170,6 +170,9 @@
             <li>Page zoom in fixed steps from 50% to 300%, remembered between launches</li>
             <li>Relative local images and Markdown links</li>
             <li>Live refresh after the file changes on disk</li>
+            <li>Math between <code>$</code> signs, typeset offline with bundled KaTeX</li>
+            <li>On Windows, each file opens as a tab in one window</li>
+            <li>On Windows, an English, Simplified Chinese, or Japanese interface</li>
           </ul>
         </div>
         <div class="markdown-sample" role="group" aria-label="Markdown source and rendered result">
@@ -255,7 +258,7 @@ flowchart LR
                width="1120"
                height="820"
                alt="LeanMark's figure viewer showing a Mermaid flowchart enlarged to fit the window, with zoom out, zoom level, zoom in, fit, actual size, and close controls.">
-          <figcaption>An expanded diagram in the Linux build.</figcaption>
+          <figcaption>An expanded diagram on Windows.</figcaption>
         </figure>
       </div>
     </section>
@@ -271,7 +274,9 @@ flowchart LR
             same as total footprint.
           </p>
           <p>
-            The published figures below are a Windows 11/WebView2 baseline.
+            The launch and memory figures below are a Windows 11/WebView2
+            baseline measured with 0.3.0; the size is that of the 0.10.0
+            Windows ZIP.
             Hardware, system state, runtime version, and document complexity
             affect results; Linux and macOS measurements are not inferred.
           </p>
@@ -282,16 +287,16 @@ flowchart LR
         </div>
         <dl class="measurement-list">
           <div>
-            <dt>4.17 <span>MiB</span></dt>
-            <dd>Windows staged application payload</dd>
+            <dt>4.91 <span>MiB</span></dt>
+            <dd>Windows 0.10.0 ZIP, extracted (1.76 MiB to download)</dd>
           </div>
           <div>
             <dt>74.15 <span>ms</span></dt>
-            <dd>Windows native window visible, simple document</dd>
+            <dd>Windows native window visible, simple document, 0.3.0</dd>
           </div>
           <div>
             <dt>96.79 <span>MiB</span></dt>
-            <dd>Windows peak private memory, full app tree</dd>
+            <dd>Windows peak private memory, full app tree, 0.3.0</dd>
           </div>
         </dl>
       </div>
@@ -434,7 +439,7 @@ flowchart LR
           </div>
           <div class="faq-item">
             <h3>How heavy is it?</h3>
-            <p>Measured on Windows 11 with 0.3.0: about 74 ms to a visible window and about 97 MiB peak private memory for the whole app, including WebView2. The Windows application payload is 4.17 MiB. Linux and macOS are not measured yet.</p>
+            <p>Measured on Windows 11 with 0.3.0: about 74 ms to a visible window and about 97 MiB peak private memory for the whole app, including WebView2. The 0.10.0 Windows ZIP is 1.76 MiB to download and 4.91 MiB extracted. Linux and macOS are not measured yet.</p>
           </div>
           <div class="faq-item">
             <h3>Is raw HTML in a document run?</h3>
