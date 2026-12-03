@@ -298,7 +298,7 @@ $saved = Get-ItemProperty -Path $settingsKey -ErrorAction SilentlyContinue
 try {
     # Website hero, also the inner image of the social preview.
     Invoke-Shot -Name 'leanmark-window.png' -Documents @($showcase) -Theme light -Width 1226 -Height 853 `
-        -ScrollTo 'Diagrams' -ScrollOffset 290
+        -ScrollTo 'Diagrams' -ScrollOffset 200
     # README: two files as tabs, a Mermaid flowchart and a table.
     Invoke-Shot -Name 'leanmark-mermaid.png' -Documents @($notes, $runbook) -Theme dark -Width 1200 -Height 920
     # README and website: the figure viewer.
