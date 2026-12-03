@@ -10,7 +10,7 @@ Mermaid diagrams and math formulas render offline too. LeanMark uses the system 
 
 [![winget version](https://img.shields.io/winget/v/abooodbah.LeanMark?label=winget)](https://github.com/microsoft/winget-pkgs/tree/master/manifests/a/abooodbah/LeanMark) [![Microsoft Store](https://img.shields.io/badge/Microsoft%20Store-9MSS4WKJ22ZV-0078d4)](https://apps.microsoft.com/detail/9MSS4WKJ22ZV) [![License: MIT](https://img.shields.io/github/license/abooodbah/leanmark)](LICENSE) [![GitHub release downloads](https://img.shields.io/github/downloads/abooodbah/leanmark/total)](https://github.com/abooodbah/leanmark/releases)
 
-<a href="https://alternativeto.net/software/leanmark/about/?utm_source=badge&utm_medium=referral"><img src="site/assets/alternativeto-badge.svg" width="171" height="55" alt="LeanMark is listed on AlternativeTo"></a>
+<a href="https://apps.microsoft.com/detail/9MSS4WKJ22ZV"><img src="site/assets/microsoft-store-badge.svg" width="201" height="55" alt="Download LeanMark from the Microsoft Store"></a> <a href="https://alternativeto.net/software/leanmark/about/?utm_source=badge&utm_medium=referral"><img src="site/assets/alternativeto-badge.svg" width="171" height="55" alt="LeanMark is listed on AlternativeTo"></a>
 
 ![LeanMark reloading a plan file as another program ticks off its steps](docs/images/leanmark-live-update.gif)
 
