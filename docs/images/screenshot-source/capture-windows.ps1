@@ -185,11 +185,15 @@ function Invoke-Page([string]$Socket, [string]$Expression) {
 
 function Wait-Page([string]$Socket, [string]$Condition, [string]$What) {
     $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    $last = ''
     do {
-        if ((Invoke-Page $Socket ('Boolean(' + $Condition + ')')) -eq $true) { return }
+        # The page can still be loading when DevTools first lists it.
+        try {
+            if ((Invoke-Page $Socket ('Boolean(' + $Condition + ')')) -eq $true) { return }
+        } catch { $last = $_.Exception.Message }
         Start-Sleep -Milliseconds 150
     } while ([DateTime]::UtcNow -lt $deadline)
-    throw "Timed out waiting for $What."
+    throw "Timed out waiting for $What. $last"
 }
 
 # Script snippets run in the page.
@@ -240,7 +244,7 @@ function Invoke-Shot {
         Set-VisibleWindowSize $window $Width $Height
         $target = Wait-CdpPageTarget -Port $port -Seconds $TimeoutSeconds
         $socket = $target.webSocketDebuggerUrl
-        Wait-Page $socket 'document.documentElement.dataset.renderState === "ready"' 'the document to render'
+        Wait-Page $socket 'document.documentElement && document.documentElement.dataset.renderState === "ready"' 'the document to render'
         if ($ScrollTo) {
             if ((Invoke-Page $socket (Get-ScrollExpression $ScrollTo $ScrollOffset)) -ne $true) {
                 throw "Heading not found: $ScrollTo"
