@@ -154,6 +154,12 @@ private:
         GObject* source,
         GAsyncResult* result,
         gpointer data);
+    static gboolean OnFilesDropped(
+        GtkDropTarget* target,
+        const GValue* value,
+        double x,
+        double y,
+        gpointer data);
     static void OnDirectoryChanged(
         GFileMonitor* monitor,
         GFile* file,

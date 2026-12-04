@@ -3106,6 +3106,29 @@
   if (webView2Bridge) {
     webView2Bridge.addEventListener("message", handleNativeMessage);
   }
+  // On Windows, files dropped on the window reach the page, not the host, and
+  // the page cannot read their paths. WebView2 passes the File objects to the
+  // host, which reads the paths and opens the files in tabs. The WebKit hosts
+  // take file drops natively before the page sees them.
+  if (webView2Bridge && webView2Bridge.postMessageWithAdditionalObjects) {
+    var acceptFileDrag = function (event) {
+      var types = event.dataTransfer ? event.dataTransfer.types : [];
+      if (Array.prototype.indexOf.call(types, "Files") < 0) {
+        return false;
+      }
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      return true;
+    };
+    window.addEventListener("dragenter", acceptFileDrag);
+    window.addEventListener("dragover", acceptFileDrag);
+    window.addEventListener("drop", function (event) {
+      if (acceptFileDrag(event) && event.dataTransfer.files.length > 0) {
+        webView2Bridge.postMessageWithAdditionalObjects(
+          "open-dropped", event.dataTransfer.files);
+      }
+    });
+  }
   window.LeanMarkHost = Object.freeze({
     receive: function (data) {
       handleNativeMessage({ data: data || {} });

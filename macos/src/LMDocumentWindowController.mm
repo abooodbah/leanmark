@@ -277,6 +277,60 @@ NSString *StringFromUTF8(const std::string &value, NSString *fallback) {
 }
 @end
 
+// WKWebView takes a file drop itself and tries to load the file in place of
+// the reader, which the navigation delegate refuses. Here a drag that carries
+// files opens them as documents, as Finder's Open does; every other drag, such
+// as text inside the page, goes to WebKit unchanged.
+@interface LMReaderWebView : WKWebView
+@end
+
+@implementation LMReaderWebView {
+    BOOL _draggingFiles;
+}
+
+- (NSArray<NSURL *> *)fileURLsInDrag:(id<NSDraggingInfo>)sender {
+    NSArray<NSURL *> *URLs = [sender.draggingPasteboard
+        readObjectsForClasses:@[ NSURL.class ]
+                      options:@{ NSPasteboardURLReadingFileURLsOnlyKey : @YES }];
+    return URLs != nil ? URLs : @[];
+}
+
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
+    _draggingFiles = [self fileURLsInDrag:sender].count > 0;
+    return _draggingFiles ? NSDragOperationCopy : [super draggingEntered:sender];
+}
+
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
+    return _draggingFiles ? NSDragOperationCopy : [super draggingUpdated:sender];
+}
+
+- (void)draggingExited:(id<NSDraggingInfo>)sender {
+    if (!_draggingFiles) {
+        [super draggingExited:sender];
+    }
+    _draggingFiles = NO;
+}
+
+- (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)sender {
+    return _draggingFiles ? YES : [super prepareForDragOperation:sender];
+}
+
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    if (!_draggingFiles) {
+        return [super performDragOperation:sender];
+    }
+    _draggingFiles = NO;
+    NSArray<NSURL *> *URLs = [self fileURLsInDrag:sender];
+    // Opened after the drop returns: a file that cannot be opened shows a
+    // modal error, which would otherwise hold Finder's drag until dismissed.
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [Delegate() application:NSApp openURLs:URLs];
+    });
+    return YES;
+}
+
+@end
+
 @interface LMDocumentWindowController ()
     <WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler> {
     WKWebView *_webView;
@@ -342,8 +396,8 @@ NSString *StringFromUTF8(const std::string &value, NSString *fallback) {
     [configuration.userContentController addScriptMessageHandler:_messageProxy
                                                               name:@"leanmark"];
 
-    _webView = [[WKWebView alloc] initWithFrame:NSZeroRect
-                                  configuration:configuration];
+    _webView = [[LMReaderWebView alloc] initWithFrame:NSZeroRect
+                                       configuration:configuration];
     _webView.translatesAutoresizingMaskIntoConstraints = NO;
     _webView.navigationDelegate = self;
     _webView.UIDelegate = self;

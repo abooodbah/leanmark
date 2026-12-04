@@ -7,6 +7,12 @@ versioning.
 
 ### Added
 
+- Markdown files dragged onto an open LeanMark window now open: in new tabs
+  on Windows, as documents (tabs) on macOS, and on Linux the first in the
+  window and the rest in windows of their own. Before, the drop did nothing.
+  On Windows one drop opens at most 64 files, as many as a second launch
+  passes on.
+
 - A Linux AppImage, `LeanMark-vX-linux-x86_64.AppImage`, with a `.sha256`
   and a build provenance attestation, made from the same build as the
   `.deb`. It holds LeanMark only and uses the system's GTK 4 and WebKitGTK

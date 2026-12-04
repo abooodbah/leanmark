@@ -112,6 +112,14 @@ assert.match(host, /g_key_file_get_string\(\s*settings,\s*"Reader",\s*"Width"/,
 assert.match(host, /g_key_file_set_string\(\s*settings,\s*"Reader",\s*"Width"/,
   "the width must be saved to [Reader] Width");
 
+// A file dropped on the window is caught in the capture phase, before
+// WebKit's own drop handling would try to navigate to it.
+assert.match(host,
+  /gtk_drop_target_new\(GDK_TYPE_FILE_LIST[\s\S]{0,200}?GTK_PHASE_CAPTURE[\s\S]{0,200}?"drop", G_CALLBACK\(OnFilesDropped\)/,
+  "files dropped on the window must be opened by the host");
+assert.match(host, /OnFilesDropped\([\s\S]*?g_file_get_path\([\s\S]*?OpenDocument\(/,
+  "dropped files must be opened by their local paths");
+
 // The optional update check (docs/update-check.md): one GET with libsoup,
 // which WebKitGTK already loads, with no cookie jar and no redirect, read up
 // to 1 MiB; the time saved before the request; test mode kept out of the

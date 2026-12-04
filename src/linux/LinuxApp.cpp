@@ -461,6 +461,18 @@ void LinuxApp::Initialize() {
     // zooms the document to the saved level it receives with the host message.
     webkit_web_view_set_zoom_level(webView_, 1.0);
     gtk_window_set_child(GTK_WINDOW(window_), GTK_WIDGET(webView_));
+
+    // WebKit takes a file drop itself and tries to navigate to the file, which
+    // the navigation policy refuses. This target sits on the window in the
+    // capture phase, so it sees a file drop before the web view does; other
+    // drags, such as text inside the page, still reach WebKit.
+    GtkDropTarget* dropTarget =
+        gtk_drop_target_new(GDK_TYPE_FILE_LIST, GDK_ACTION_COPY);
+    gtk_event_controller_set_propagation_phase(
+        GTK_EVENT_CONTROLLER(dropTarget), GTK_PHASE_CAPTURE);
+    g_signal_connect(dropTarget, "drop", G_CALLBACK(OnFilesDropped), this);
+    gtk_widget_add_controller(window_, GTK_EVENT_CONTROLLER(dropTarget));
+
     NavigateToReader();
     gtk_window_present(GTK_WINDOW(window_));
 }
@@ -1883,6 +1895,43 @@ void LinuxApp::OnOpenDialogFinished(
     g_clear_error(&error);
     g_object_unref(source);
     g_object_unref(window);
+}
+
+// The first dropped file opens in this window, as the Open dialog does; the
+// others open in windows of their own, as they do from the command line.
+gboolean LinuxApp::OnFilesDropped(
+    GtkDropTarget*,
+    const GValue* value,
+    double,
+    double,
+    gpointer data) {
+    auto* app = static_cast<LinuxApp*>(data);
+    if (!G_VALUE_HOLDS(value, GDK_TYPE_FILE_LIST)) {
+        return FALSE;
+    }
+    GSList* files = gdk_file_list_get_files(
+        static_cast<GdkFileList*>(g_value_get_boxed(value)));
+    bool first = true;
+    bool skipped = false;
+    for (GSList* item = files; item != nullptr; item = item->next) {
+        char* path = g_file_get_path(G_FILE(item->data));
+        if (path == nullptr) {
+            skipped = true;
+            continue;
+        }
+        if (first) {
+            app->OpenDocument(std::filesystem::path(path));
+            first = false;
+        } else {
+            Create(app->application_, std::filesystem::path(path), false, nullptr);
+        }
+        g_free(path);
+    }
+    g_slist_free(files);
+    if (skipped) {
+        app->SendStatus("LeanMark can open local files only.", "warning");
+    }
+    return TRUE;
 }
 
 void LinuxApp::OnDirectoryChanged(

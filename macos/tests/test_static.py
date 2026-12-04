@@ -116,6 +116,14 @@ def main() -> int:
     ], "text width setting")
     require(window.count("LMTextWidthPreferenceKey") >= 3,
             "the text width must be both read and saved")
+    # Files dropped on the window open as documents instead of reaching
+    # WebKit, which would try to load them in place of the reader.
+    contains_all(window, [
+        "@interface LMReaderWebView : WKWebView",
+        "NSPasteboardURLReadingFileURLsOnlyKey",
+        "application:NSApp openURLs:URLs",
+        "[[LMReaderWebView alloc] initWithFrame:",
+    ], "file drop")
 
     document_source = (mac / "src" / "LMDocument.mm").read_text("utf-8")
     contains_all(document_source, [
