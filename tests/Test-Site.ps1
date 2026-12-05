@@ -131,6 +131,17 @@ Assert-Match $html '<code>brew install --cask abooodbah/tap/leanmark</code>' 'Th
 Assert-Match $html 'href="open-md-files-on-windows/"' 'The landing page must link the task page.'
 Assert-Match $html 'href="view-mermaid-diagrams-offline/"' 'The landing page must link the Mermaid page.'
 Assert-NotMatch $html '(?i)\bnative hosts\b' 'LeanMark uses the system web view; the hero must not call it native.'
+Assert-Match $html 'href="for-it/"' 'The landing page must link the For IT page.'
+# The download size of each package, beside both download button groups. The
+# sizes are GitHub's byte counts for the v0.11.0 assets in decimal megabytes,
+# rounded to one decimal place.
+foreach ($sizeLabel in @(
+        'Windows ZIP, 1.8 MB',
+        'Linux .deb, 1.6 MB',
+        'Linux AppImage, 2.5 MB',
+        'macOS preview ZIP, 1.8 MB')) {
+    Assert-Equal ([regex]::Matches($html, [regex]::Escape($sizeLabel)).Count) 2 ("Both download button groups must show '{0}'." -f $sizeLabel)
+}
 Write-TestPass 'semantic metadata, release CTA, and script-free markup'
 
 # The task page: one plain-HTML page that answers "how do I open .md files on
@@ -187,6 +198,43 @@ Assert-NotMatch $mermaidHtml '(?i)javascript\s*:' 'The Mermaid page must not con
 Assert-NotMatch $mermaidHtml '(?i)aggregateRating' 'The Mermaid page must not carry ratings.'
 Write-TestPass 'Mermaid page metadata, landmarks, and cited comparison'
 
+# The For IT page: deployment facts, each taken from the repository's code or
+# docs. These are the facts an administrator acts on, so each one is pinned.
+$itRelative = 'for-it/index.html'
+$itPath = Join-Path $resolvedSite $itRelative
+Assert-True (Test-Path -LiteralPath $itPath -PathType Leaf) "For IT page is missing: $itRelative"
+$itHtml = Read-TextFile $itPath
+Assert-Match $itHtml '<html\s+lang="en">' 'The For IT page language must be explicit.'
+Assert-Equal ([regex]::Matches($itHtml, '(?is)<h1(?:\s|>)').Count) 1 'The For IT page must have exactly one H1.'
+Assert-Match $itHtml '<title>[^<]*LeanMark[^<]*</title>' 'The For IT page title must name LeanMark.'
+Assert-Match $itHtml '<meta\s+name="description"\s+content="[^"]{50,}"' 'The For IT page needs its own description.'
+Assert-Match $itHtml '<link\s+rel="canonical"\s+href="https://abooodbah\.github\.io/leanmark/for-it/"' 'The For IT page canonical URL is missing or inconsistent.'
+Assert-Match $itHtml '<link\s+rel="stylesheet"\s+href="\.\./styles\.css">' 'The For IT page must use the site stylesheet.'
+Assert-Match $itHtml '<a\s+class="skip-link"\s+href="#main-content">' 'The For IT page needs the skip link.'
+Assert-Match $itHtml '<main\s+id="main-content">' 'The For IT page needs a main landmark.'
+Assert-Match $itHtml 'href="\.\./"' 'The For IT page must link back to the LeanMark page.'
+Assert-Match $itHtml 'href="https://abooodbah\.github\.io/"' 'The For IT page must link the Lean Apps hub.'
+# installer/install.ps1 and uninstall.ps1, src/App.cpp, docs/update-check.md,
+# store/msix and the MSIX_IDENTITY_NAME repository variable.
+Assert-Match $itHtml 'HKCU\\Software\\LeanMark' 'The For IT page must name the settings key.'
+Assert-Match $itHtml '%LOCALAPPDATA%\\LeanMark\\WebView2' 'The For IT page must name the WebView2 data folder.'
+Assert-Match $itHtml '%LOCALAPPDATA%\\Programs\\LeanMark' 'The For IT page must name the install folder.'
+Assert-Match $itHtml 'Microsoft Edge WebView2 Runtime' 'The For IT page must name the WebView2 prerequisite.'
+Assert-Match $itHtml 'install\.ps1 -Quiet' 'The For IT page must give the quiet install command.'
+Assert-Match $itHtml 'uninstall\.ps1" -Quiet' 'The For IT page must give the quiet uninstall command.'
+Assert-Match $itHtml '<code>winget install abooodbah\.LeanMark</code>' 'The For IT page must give the winget id.'
+Assert-Match $itHtml '<code>winget install --id 9MSS4WKJ22ZV --source msstore</code>' 'The For IT page must give the Store id.'
+Assert-Match $itHtml 'GET https://api\.github\.com/repos/abooodbah/leanmark/releases/latest' 'The For IT page must name the one request the update check makes.'
+Assert-Match $itHtml 'off by default' 'The For IT page must say the update check is off by default.'
+Assert-Match $itHtml 'no telemetry' 'The For IT page must say there is no telemetry.'
+Assert-Match $itHtml 'gh attestation verify &lt;file&gt; --repo abooodbah/leanmark' 'The For IT page must give the attestation command.'
+Assert-Match $itHtml '\.sha256' 'The For IT page must point at the checksum files.'
+Assert-Match $itHtml 'LeanAppsStudio\.LeanMark' 'The For IT page must give the Store package name for allow lists.'
+Assert-NotMatch $itHtml '(?is)<script[^>]+\bsrc\s*=' 'The For IT page must not execute external or bundled JavaScript.'
+Assert-NotMatch $itHtml '(?i)javascript\s*:' 'The For IT page must not contain javascript: URLs.'
+Assert-NotMatch $itHtml ([char]0x2014) 'The For IT page must not contain an em dash.'
+Write-TestPass 'For IT page metadata, landmarks, and sourced deployment facts'
+
 Assert-Match $css ':focus-visible' 'Visible keyboard focus styling is required.'
 Assert-Match $css '@media\s*\(prefers-reduced-motion:\s*reduce\)' 'Reduced-motion support is required.'
 Assert-Match $css '@media\s*\(prefers-color-scheme:\s*dark\)' 'Dark color-scheme support is required.'
@@ -202,7 +250,8 @@ $sitePrefix = $resolvedSite.TrimEnd([char[]]@('\', '/')) +
 foreach ($page in @(
         @{ Html = $html; Directory = $resolvedSite },
         @{ Html = $taskHtml; Directory = (Split-Path -Parent $taskPath) },
-        @{ Html = $mermaidHtml; Directory = (Split-Path -Parent $mermaidPath) })) {
+        @{ Html = $mermaidHtml; Directory = (Split-Path -Parent $mermaidPath) },
+        @{ Html = $itHtml; Directory = (Split-Path -Parent $itPath) })) {
     $references = [regex]::Matches($page.Html, '(?is)(?:href|src)\s*=\s*"([^"]+)"')
     foreach ($reference in $references) {
         $value = $reference.Groups[1].Value
@@ -254,7 +303,8 @@ $sitemapLocs = @($sitemapUrls | ForEach-Object { [string]$_.loc })
 foreach ($loc in @(
         'https://abooodbah.github.io/leanmark/',
         'https://abooodbah.github.io/leanmark/open-md-files-on-windows/',
-        'https://abooodbah.github.io/leanmark/view-mermaid-diagrams-offline/')) {
+        'https://abooodbah.github.io/leanmark/view-mermaid-diagrams-offline/',
+        'https://abooodbah.github.io/leanmark/for-it/')) {
     Assert-True ($sitemapLocs -contains $loc) "sitemap.xml must list $loc"
 }
 $manifest = Get-Content -LiteralPath (Join-Path $resolvedSite 'site.webmanifest') -Raw |
