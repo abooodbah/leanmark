@@ -543,6 +543,7 @@ async function main() {
       { name: "", path: "" },
       { name: "task page ", path: "open-md-files-on-windows/", capture: "task-" },
       { name: "mermaid page ", path: "view-mermaid-diagrams-offline/", capture: "mermaid-" },
+      { name: "for IT page ", path: "for-it/", capture: "for-it-" },
     ];
 
     for (const page of pages) {

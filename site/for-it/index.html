@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf9f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e0d0b" media="(prefers-color-scheme: dark)">
+  <title>LeanMark for IT: install, settings, network and verification</title>
+  <meta name="description" content="Deploying LeanMark on managed PCs: package ids, the WebView2 prerequisite, quiet install and uninstall, where settings are kept, the one optional network request, and how to verify a download.">
+  <link rel="canonical" href="https://abooodbah.github.io/leanmark/for-it/">
+  <link rel="icon" href="../assets/leanmark-icon.png" sizes="256x256">
+  <link rel="preload" href="../assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../assets/fonts/ibm-plex-serif-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../styles.css">
+  <link rel="alternate" type="application/atom+xml" title="LeanMark releases" href="https://github.com/abooodbah/leanmark/releases.atom">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="LeanMark for IT: install, settings, network and verification">
+  <meta property="og:description" content="Deploying LeanMark on managed PCs: package ids, the WebView2 prerequisite, quiet install and uninstall, where settings are kept, the one optional network request, and how to verify a download.">
+  <meta property="og:url" content="https://abooodbah.github.io/leanmark/for-it/">
+  <meta property="og:image" content="https://abooodbah.github.io/leanmark/assets/social-preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="LeanMark, a Markdown viewer, showing a document with Mermaid diagrams and an outline.">
+  <meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-row">
+      <a class="brand" href="../" aria-label="LeanMark home">
+        <img src="../assets/leanmark-icon.png" width="36" height="36" alt="">
+        <span>LeanMark</span>
+      </a>
+      <nav class="primary-nav" aria-label="Primary navigation">
+        <a href="#packages">Packages</a>
+        <a href="#install">Install</a>
+        <a href="#settings">Settings</a>
+        <a href="#network">Network</a>
+        <a href="#verify">Verify</a>
+      </nav>
+      <a class="button button-small button-primary header-download"
+         href="https://github.com/abooodbah/leanmark/releases/latest">
+        Releases
+      </a>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="hero" id="top">
+      <div class="container">
+        <div class="hero-copy">
+          <p class="eyebrow">For IT</p>
+          <h1>LeanMark on managed PCs</h1>
+          <p class="hero-lead">
+            What LeanMark needs, what it installs, where it keeps its settings,
+            what it sends over the network, and how to check a download. Each
+            fact about LeanMark here comes from LeanMark's source code and documentation in the
+            <a href="https://github.com/abooodbah/leanmark">repository</a>.
+          </p>
+          <div class="hero-actions">
+            <a class="button button-large button-primary"
+               href="https://github.com/abooodbah/leanmark/releases/latest">
+              View platform downloads
+            </a>
+            <a class="button button-large button-secondary" href="../">
+              About LeanMark
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-muted" id="packages" aria-labelledby="packages-heading">
+      <div class="container">
+        <div class="section-copy faq-intro">
+          <p class="eyebrow">Packages</p>
+          <h2 id="packages-heading">Where to get it</h2>
+        </div>
+        <div class="install-command">
+          <span>Microsoft Store, product ID 9MSS4WKJ22ZV</span>
+          <code>winget install --id 9MSS4WKJ22ZV --source msstore</code>
+        </div>
+        <div class="install-command">
+          <span>winget, package id abooodbah.LeanMark (the GitHub ZIP, installed as a portable app)</span>
+          <code>winget install abooodbah.LeanMark</code>
+        </div>
+        <div class="faq-list">
+          <div class="faq-item">
+            <h3>Microsoft Store build</h3>
+            <p>An MSIX package signed by Microsoft. Windows installs, updates, and removes it. It has no update check of its own.</p>
+          </div>
+          <div class="faq-item">
+            <h3>GitHub build</h3>
+            <p>A ZIP for Windows x64, a <code>.deb</code> and an AppImage for Linux x86-64, and a macOS preview, on the <a href="https://github.com/abooodbah/leanmark/releases/latest">releases page</a>. The Windows ZIP is unsigned. The macOS preview is ad-hoc signed and not notarized.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="prerequisites" aria-labelledby="prerequisites-heading">
+      <div class="container">
+        <div class="section-copy faq-intro">
+          <p class="eyebrow">Prerequisites</p>
+          <h2 id="prerequisites-heading">What it needs</h2>
+        </div>
+        <div class="faq-list">
+          <div class="faq-item">
+            <h3>Windows 10 or 11, x64</h3>
+            <p>LeanMark draws the page with the Microsoft Edge WebView2 Runtime, which is not part of LeanMark. Without it, LeanMark stops with the message "LeanMark needs the Microsoft Edge WebView2 Runtime. Install or repair WebView2, then try again."</p>
+          </div>
+          <div class="faq-item">
+            <h3>Linux and macOS</h3>
+            <p>The Linux packages use the system's GTK 4 and WebKitGTK 6.0. The macOS preview needs macOS 12 or later and uses the system WKWebView.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-muted" id="install" aria-labelledby="install-heading">
+      <div class="container">
+        <div class="section-copy faq-intro">
+          <p class="eyebrow">Install and uninstall</p>
+          <h2 id="install-heading">Quiet install from the GitHub ZIP</h2>
+          <p class="section-lead">
+            The ZIP runs as it is, from any folder. It also holds an optional
+            per-user installer. Run it as the user who will use LeanMark, from
+            the extracted folder. It needs no administrator rights.
+          </p>
+        </div>
+        <div class="install-command">
+          <span>Install for the current user, without the Default Apps prompt</span>
+          <code>powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\installer\install.ps1 -Quiet</code>
+        </div>
+        <div class="install-command">
+          <span>Uninstall without prompts</span>
+          <code>powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\LeanMark\uninstall.ps1" -Quiet</code>
+        </div>
+        <div class="faq-list">
+          <div class="faq-item">
+            <h3>What the installer does</h3>
+            <p>It copies LeanMark to <code>%LOCALAPPDATA%\Programs\LeanMark</code>, adds a Start menu shortcut, and registers LeanMark in Open With and Default Apps for <code>.md</code>, <code>.markdown</code>, <code>.mdown</code>, and <code>.mkd</code>. It makes LeanMark the default only for an extension that has no user choice yet, and it never writes or deletes the Windows <code>UserChoice</code> value. <code>-Quiet</code> skips the question that offers to open Default Apps; the script still prints which app opens each extension.</p>
+          </div>
+          <div class="faq-item">
+            <h3>What the uninstaller does</h3>
+            <p>It removes the files the installer listed, LeanMark's registration, and <code>HKCU\Software\LeanMark</code>, which holds the settings. The installer records the quiet command as <code>QuietUninstallString</code> under <code>HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\LeanMark</code>. The WebView2 data folder stays until you delete it.</p>
+          </div>
+          <div class="faq-item">
+            <h3>Other package managers</h3>
+            <p>Uninstall with <code>winget uninstall abooodbah.LeanMark</code>, or <code>choco uninstall leanmark</code> from an administrator shell. Windows removes the Store build. A portable copy is removed by deleting its folder.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="settings" aria-labelledby="settings-heading">
+      <div class="container">
+        <div class="section-copy faq-intro">
+          <p class="eyebrow">Settings and data</p>
+          <h2 id="settings-heading">Where LeanMark keeps its settings</h2>
+          <p class="section-lead">
+            LeanMark cannot edit the files it opens.
+          </p>
+        </div>
+        <div class="faq-list">
+          <div class="faq-item">
+            <h3>Windows, builds from GitHub, winget, Chocolatey, and Scoop</h3>
+            <p>Settings are values under <code>HKCU\Software\LeanMark</code>: <code>Theme</code>, <code>ZoomPercent</code>, <code>TextWidth</code>, and the update check's <code>UpdateCheck</code>, <code>UpdateCheckLast</code>, and <code>UpdateDismissed</code>. The WebView2 data folder is <code>%LOCALAPPDATA%\LeanMark\WebView2</code>.</p>
+          </div>
+          <div class="faq-item">
+            <h3>Linux and macOS</h3>
+            <p>On Linux, <code>settings.ini</code> in the <code>leanmark</code> folder of the user's configuration directory, usually <code>~/.config/leanmark/settings.ini</code>. On macOS, the app's defaults. On both, the WebKit view uses a nonpersistent data store.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-muted" id="network" aria-labelledby="network-heading">
+      <div class="container">
+        <div class="section-copy faq-intro">
+          <p class="eyebrow">Network</p>
+          <h2 id="network-heading">What LeanMark sends</h2>
+          <p class="section-lead">
+            LeanMark has no telemetry and no account. Its own code makes no
+            network request unless the user turns on the update check in
+            Settings, which is off by default. The Store build has no update
+            check.
+          </p>
+        </div>
+        <div class="faq-list">
+          <div class="faq-item">
+            <h3>The update check</h3>
+            <p>When it is on, LeanMark makes at most one request a day, after the first page is shown: <code>GET https://api.github.com/repos/abooodbah/leanmark/releases/latest</code> with the fixed User-Agent <code>LeanMark-update-check</code>. It sends no cookie, follows no redirect, and downloads nothing. If the request is blocked, LeanMark shows nothing and keeps working. On Windows the choice is the <code>UpdateCheck</code> value under <code>HKCU\Software\LeanMark</code>: 1 is on, and a missing value reads as off.</p>
+          </div>
+          <div class="faq-item">
+            <h3>Document content</h3>
+            <p>Raw HTML in a document is not rendered. The reader page's Content Security Policy sets <code>connect-src 'none'</code>. Remote images, downloads, popups, and permission requests are refused. A link opens in the system's browser or mail app only after the user clicks it.</p>
+          </div>
+          <div class="faq-item">
+            <h3>The WebView2 runtime</h3>
+            <p>On Windows, the WebView2 runtime can contact Microsoft services on its own. On one Windows 11 PC with a work account, it held two connections to <code>substrate.office.com</code> while LeanMark 0.3.0 was open; Chromium's network log showed they did not come from the document or the reader.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="verify" aria-labelledby="verify-heading">
+      <div class="container">
+        <div class="section-copy faq-intro">
+          <p class="eyebrow">Verify</p>
+          <h2 id="verify-heading">Check a download</h2>
+          <p class="section-lead">
+            Every package on a release has a <code>.sha256</code> file beside it.
+            Compare the hash of the file you downloaded with it. A matching hash
+            shows the bytes are the release's; it does not show who published
+            them.
+          </p>
+        </div>
+        <div class="install-command">
+          <span>Windows, compare the result with the .sha256 file</span>
+          <code>Get-FileHash &lt;file&gt; -Algorithm SHA256</code>
+        </div>
+        <div class="install-command">
+          <span>Linux</span>
+          <code>sha256sum -c &lt;file&gt;.sha256</code>
+        </div>
+        <div class="install-command">
+          <span>Build provenance, for releases after 0.8.0, with the GitHub CLI</span>
+          <code>gh attestation verify &lt;file&gt; --repo abooodbah/leanmark</code>
+        </div>
+        <p class="store-note">
+          The attestation shows that the file was built by this repository's
+          release workflow from the tagged source. It is not code signing and
+          does not change the SmartScreen prompt.
+        </p>
+      </div>
+    </section>
+
+    <section class="section section-muted" id="allow-list" aria-labelledby="allow-list-heading">
+      <div class="container">
+        <div class="section-copy faq-intro">
+          <p class="eyebrow">Allow lists</p>
+          <h2 id="allow-list-heading">AppLocker and other allow lists</h2>
+        </div>
+        <div class="faq-list">
+          <div class="faq-item">
+            <h3>Store build</h3>
+            <p>The package name is <code>LeanAppsStudio.LeanMark</code> and the publisher is <code>CN=458105B3-C316-480B-BF11-629FB6061AE2</code>, shown as Lean Apps Studio. A packaged app rule can allow it by these two values.</p>
+          </div>
+          <div class="faq-item">
+            <h3>GitHub build</h3>
+            <p><code>LeanMark.exe</code> is unsigned, so a publisher rule cannot match it. Allow it by path or by file hash. The installer puts it in <code>%LOCALAPPDATA%\Programs\LeanMark</code>; winget puts it in a folder that starts with <code>abooodbah.LeanMark_</code> under <code>%LOCALAPPDATA%\Microsoft\WinGet\Packages\</code>, or under <code>%ProgramFiles%\WinGet\Packages\</code> for a machine-wide install.</p>
+          </div>
+        </div>
+        <p class="store-note">
+          More detail: the <a href="https://github.com/abooodbah/leanmark/blob/main/installer/README.md">installer notes</a>,
+          the <a href="https://github.com/abooodbah/leanmark/blob/main/docs/update-check.md">update check</a>,
+          and the <a href="../#privacy">privacy policy</a>.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-row">
+      <a class="brand" href="../">
+        <img src="../assets/leanmark-icon.png" width="32" height="32" alt="">
+        <span>LeanMark</span>
+      </a>
+      <p>MIT-licensed open source software for Windows, Linux, and macOS.</p>
+      <nav aria-label="Footer navigation">
+        <a href="https://github.com/abooodbah/leanmark">GitHub</a>
+        <a href="https://github.com/abooodbah/leanmark/releases">Releases</a>
+        <a href="../#privacy">Privacy policy</a>
+        <a href="https://abooodbah.github.io/">All Lean apps</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
