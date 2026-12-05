@@ -449,14 +449,67 @@ const HOST_STUB = `
         };
       }
     },
+    // Records what the page hands over with objects, such as dropped files.
+    postMessageWithAdditionalObjects: function (message, objects) {
+      var list = Array.prototype.slice.call(objects || []);
+      window.__postedWithObjects.push({
+        message: String(message),
+        names: list.map(function (item) { return item && item.name; }),
+        allFiles: list.every(function (item) { return item instanceof File; })
+      });
+    },
     addEventListener: function (type, listener) {
       if (type === "message") { window.__listeners.push(listener); }
     }
   };
+  window.__postedWithObjects = [];
   window.__deliver = function (data) {
     window.__listeners.forEach(function (listener) { listener({ data: data }); });
   };
 `;
+
+// Files dropped on the window (WebView2): only the host can read their full
+// paths, so the page hands the File objects over in one "open-dropped"
+// message. A drag without files, such as text or a link dragged inside the
+// page, is left to the browser's own handling and posts nothing.
+async function checkFileDrop(client, origin) {
+  await client.send("Page.navigate", { url: origin + "/reader.html?lang=en" });
+  await waitFor(client, 'window.__posted && window.__posted.indexOf("ready") >= 0',
+    "the reader to load again for the file drop");
+  const drag = (type, withFiles) => client.evaluate(`(function () {
+    var data = new DataTransfer();
+    if (${withFiles}) {
+      data.items.add(new File(["# One"], "one.md", { type: "text/markdown" }));
+      data.items.add(new File(["# Two"], "two.md", { type: "text/markdown" }));
+    } else {
+      data.setData("text/plain", "other");
+      data.setData("text/uri-list", "file:///home/u/notes/other.md");
+    }
+    var event = new DragEvent(${JSON.stringify(type)},
+      { bubbles: true, cancelable: true, dataTransfer: data });
+    document.body.dispatchEvent(event);
+    return { prevented: event.defaultPrevented,
+      calls: window.__postedWithObjects.slice() };
+  }())`);
+
+  const fileOver = await drag("dragover", true);
+  check(fileOver.prevented && fileOver.calls.length === 0,
+    "a drag carrying files is taken and posts nothing before the drop " +
+    JSON.stringify(fileOver));
+  const fileDrop = await drag("drop", true);
+  check(fileDrop.prevented && fileDrop.calls.length === 1 &&
+    fileDrop.calls[0].message === "open-dropped" && fileDrop.calls[0].allFiles &&
+    JSON.stringify(fileDrop.calls[0].names) === JSON.stringify(["one.md", "two.md"]),
+    "a file drop hands the files to the host in one open-dropped message " +
+    JSON.stringify(fileDrop));
+
+  await client.evaluate("window.__postedWithObjects.length = 0; true");
+  const textOver = await drag("dragover", false);
+  const textDrop = await drag("drop", false);
+  check(!textOver.prevented && !textDrop.prevented && textDrop.calls.length === 0,
+    "a drag without files keeps the default handling and posts nothing " +
+    JSON.stringify({ over: textOver, drop: textDrop }));
+}
 
 // The version line and the optional update check (docs/update-check.md).
 // The page only shows what the host found and posts the reader's choices,
@@ -2481,6 +2534,7 @@ async function run() {
     }
     await press(client, "Escape");
 
+    await checkFileDrop(client, origin);
     await checkUpdateCheck(client, origin);
 
     check(consoleErrors.length === 0,

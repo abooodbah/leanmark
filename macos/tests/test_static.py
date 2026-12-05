@@ -124,6 +124,18 @@ def main() -> int:
         "application:NSApp openURLs:URLs",
         "[[LMReaderWebView alloc] initWithFrame:",
     ], "file drop")
+    # A drag that starts inside the page (a link to a local file) has a
+    # dragging source and goes to WebKit, so a dropped link cannot open what
+    # a click on it refuses. One drop opens at most 64 files, as on Windows.
+    contains_all(window, [
+        "_draggingFiles = sender.draggingSource == nil &&",
+        "constexpr NSUInteger kMaximumForwardedPaths = 64;",
+        "if (URLs.count > kMaximumForwardedPaths) {",
+        "subarrayWithRange:NSMakeRange(0, kMaximumForwardedPaths)",
+    ], "file drop limits")
+    require(window.index("subarrayWithRange:NSMakeRange(0, kMaximumForwardedPaths)") <
+            window.index("application:NSApp openURLs:URLs"),
+            "dropped files must be cut to 64 before they are opened")
 
     document_source = (mac / "src" / "LMDocument.mm").read_text("utf-8")
     contains_all(document_source, [

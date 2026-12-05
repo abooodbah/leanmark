@@ -143,6 +143,10 @@ function Test-StaticInvariants {
     # WebView2 takes file drops before the window does; the page hands the
     # dropped File objects to the host, which reads their paths.
     Assert-Match $reader '(?s)addEventListener\("drop".{0,300}?postMessageWithAdditionalObjects\(\s*"open-dropped"' 'The reader must hand dropped files to the host.'
+    # Drags without files, such as a link dragged inside the page, keep the
+    # browser's own handling and never reach the host.
+    Assert-Match $reader '(?s)var acceptFileDrag = function \(event\) \{.{0,200}?indexOf\.call\(types, "Files"\) < 0\) \{\s*return false;\s*\}\s*event\.preventDefault\(\);' 'Only drags that carry files may be taken and handed to the host.'
+    Assert-Match $reader '(?s)addEventListener\("drop", function \(event\) \{\s*if \(acceptFileDrag\(event\) &&' 'A drop must pass the file check before it reaches the host.'
     Assert-Match $app 'L"open-dropped"' 'The host must open files dropped on the window.'
     Assert-Match $app '(?s)ICoreWebView2File.{0,300}?get_Path' 'Dropped files must be opened by their full paths.'
     Assert-Match $app '(?s)DroppedPaths.{0,800}?kMaximumForwardedPaths' 'A drop must open no more files than a second launch forwards.'
