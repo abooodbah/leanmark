@@ -209,10 +209,10 @@ for 14 days. The APK is also attached to each
 
 | Operating system | Architecture | v0.11.0 artifact | Runtime and verification |
 | --- | --- | --- | --- |
-| Windows 10 / 11 | x64 | [ZIP](https://github.com/abooodbah/leanmark/releases/download/v0.11.0/LeanMark-v0.11.0-windows-x64.zip) | Evergreen WebView2; CI-built, with source checks and the reader page tested in Edge |
-| Ubuntu 24.04 / compatible Debian-based systems | x86-64 | [DEB](https://github.com/abooodbah/leanmark/releases/download/v0.11.0/LeanMark-v0.11.0-linux-x86_64.deb) | GTK 4 + WebKitGTK 6.0; package and WebKit smoke-verified in CI |
-| Other x86-64 distributions with glibc 2.34+ and GCC 13's C++ library | x86-64 | [AppImage](https://github.com/abooodbah/leanmark/releases/download/v0.11.0/LeanMark-v0.11.0-linux-x86_64.AppImage) | System GTK 4 + WebKitGTK 6.0; run in clean Ubuntu 24.04, Fedora 45 and Arch Linux containers in CI |
-| macOS 12 or later | Intel + Apple silicon | [Universal app preview ZIP](https://github.com/abooodbah/leanmark/releases/download/v0.11.0/LeanMark-v0.11.0-macos-universal-preview.zip) | Preview: system WKWebView; CI verifies both Mach-O slices and a real WebKit smoke test |
+| Windows 10 / 11 | x64 | [ZIP](https://github.com/abooodbah/leanmark/releases/download/v0.11.0/LeanMark-v0.11.0-windows-x64.zip), 1.8 MB | Evergreen WebView2; CI-built, with source checks and the reader page tested in Edge |
+| Ubuntu 24.04 / compatible Debian-based systems | x86-64 | [DEB](https://github.com/abooodbah/leanmark/releases/download/v0.11.0/LeanMark-v0.11.0-linux-x86_64.deb), 1.6 MB | GTK 4 + WebKitGTK 6.0; package and WebKit smoke-verified in CI |
+| Other x86-64 distributions with glibc 2.34+ and GCC 13's C++ library | x86-64 | [AppImage](https://github.com/abooodbah/leanmark/releases/download/v0.11.0/LeanMark-v0.11.0-linux-x86_64.AppImage), 2.5 MB | System GTK 4 + WebKitGTK 6.0; run in clean Ubuntu 24.04, Fedora 45 and Arch Linux containers in CI |
+| macOS 12 or later | Intel + Apple silicon | [Universal app preview ZIP](https://github.com/abooodbah/leanmark/releases/download/v0.11.0/LeanMark-v0.11.0-macos-universal-preview.zip), 1.8 MB | Preview: system WKWebView; CI verifies both Mach-O slices and a real WebKit smoke test |
 
 Each artifact has an adjacent <code>.sha256</code> sidecar on the
 [v0.11.0 release](https://github.com/abooodbah/leanmark/releases/tag/v0.11.0).
