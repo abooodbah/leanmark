@@ -112,6 +112,35 @@ assert.match(host, /g_key_file_get_string\(\s*settings,\s*"Reader",\s*"Width"/,
 assert.match(host, /g_key_file_set_string\(\s*settings,\s*"Reader",\s*"Width"/,
   "the width must be saved to [Reader] Width");
 
+// A file dropped on the window is caught in the capture phase, before
+// WebKit's own drop handling would try to navigate to it.
+assert.match(host,
+  /gtk_drop_target_new\(GDK_TYPE_FILE_LIST[\s\S]{0,200}?GTK_PHASE_CAPTURE[\s\S]{0,200}?"drop", G_CALLBACK\(OnFilesDropped\)/,
+  "files dropped on the window must be opened by the host");
+assert.match(host, /OnFilesDropped\([\s\S]*?g_file_get_path\([\s\S]*?OpenDocument\(/,
+  "dropped files must be opened by their local paths");
+// A drag that starts inside the page (a link to a local file) has a GdkDrag
+// in this process and goes on to WebKit, so a dropped link cannot open what
+// a click on it refuses.
+assert.match(host, /"accept", G_CALLBACK\(OnAcceptDrop\)/,
+  "the file drop target must decide which drags it takes");
+assert.match(host,
+  /gboolean LinuxApp::OnAcceptDrop\([\s\S]*?\{\s*if \(gdk_drop_get_drag\(drop\) != nullptr\) \{\s*return FALSE;/,
+  "a drag from inside the app must not be taken as a file drop");
+// One drop opens at most 64 files, as on Windows, and only Markdown files;
+// a drop with none keeps the document and says what LeanMark opens.
+assert.match(host, /constexpr std::size_t kMaximumForwardedPaths = 64;/,
+  "a drop must open no more files than Windows allows");
+const dropHandler = host.match(/gboolean LinuxApp::OnFilesDropped\([\s\S]*?\n\}\n/)?.[0] ?? "";
+assert.match(dropHandler, /paths\.size\(\) < kMaximumForwardedPaths/,
+  "a drop must stop at 64 files");
+assert.match(dropHandler,
+  /if \(!core::IsSupportedMarkdownPath\(dropped\)\) \{\s*unsupported = true;\s*continue;/,
+  "dropped files must be Markdown files before one replaces the document");
+assert.match(dropHandler,
+  /if \(paths\.empty\(\)\) \{\s*if \(unsupported\) \{\s*app->SendStatus\(\s*"LeanMark opens \.md, \.markdown, \.mdown, and \.mkd files\.",\s*"warning"\);[\s\S]*?return TRUE;\s*\}\s*app->OpenDocument\(paths\.front\(\)\);/,
+  "a drop with no Markdown file must keep the document and say what LeanMark opens");
+
 // The optional update check (docs/update-check.md): one GET with libsoup,
 // which WebKitGTK already loads, with no cookie jar and no redirect, read up
 // to 1 MiB; the time saved before the request; test mode kept out of the

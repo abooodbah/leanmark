@@ -27,6 +27,9 @@ constexpr char kDocumentHost[] = "document";
 constexpr char kDocumentBaseUrl[] = "leanmark-doc://document/";
 constexpr char kInstanceDataKey[] = "leanmark-linux-app";
 constexpr std::uint64_t kMaximumImageBytes = 64ull * 1024ull * 1024ull;
+// One drop opens at most this many files, as on Windows, where it is also the
+// number of paths a second launch forwards.
+constexpr std::size_t kMaximumForwardedPaths = 64;
 
 #ifndef LEANMARK_INSTALL_ASSETS_DIR
 #define LEANMARK_INSTALL_ASSETS_DIR "/usr/share/leanmark/assets"
@@ -461,6 +464,19 @@ void LinuxApp::Initialize() {
     // zooms the document to the saved level it receives with the host message.
     webkit_web_view_set_zoom_level(webView_, 1.0);
     gtk_window_set_child(GTK_WINDOW(window_), GTK_WIDGET(webView_));
+
+    // WebKit takes a file drop itself and tries to navigate to the file, which
+    // the navigation policy refuses. This target sits on the window in the
+    // capture phase, so it sees a file drop before the web view does; other
+    // drags, such as text inside the page, still reach WebKit.
+    GtkDropTarget* dropTarget =
+        gtk_drop_target_new(GDK_TYPE_FILE_LIST, GDK_ACTION_COPY);
+    gtk_event_controller_set_propagation_phase(
+        GTK_EVENT_CONTROLLER(dropTarget), GTK_PHASE_CAPTURE);
+    g_signal_connect(dropTarget, "drop", G_CALLBACK(OnFilesDropped), this);
+    g_signal_connect(dropTarget, "accept", G_CALLBACK(OnAcceptDrop), nullptr);
+    gtk_widget_add_controller(window_, GTK_EVENT_CONTROLLER(dropTarget));
+
     NavigateToReader();
     gtk_window_present(GTK_WINDOW(window_));
 }
@@ -1883,6 +1899,81 @@ void LinuxApp::OnOpenDialogFinished(
     g_clear_error(&error);
     g_object_unref(source);
     g_object_unref(window);
+}
+
+// Only drags from other applications are taken. A drag that starts inside the
+// page, such as a link to a local file, has a GdkDrag in this process; it goes
+// on to WebKit as before, so a dropped link cannot open what a click on it
+// would refuse. Otherwise this is the default check: a shared action and a
+// file list among the formats.
+gboolean LinuxApp::OnAcceptDrop(
+    GtkDropTarget* target,
+    GdkDrop* drop,
+    gpointer) {
+    if (gdk_drop_get_drag(drop) != nullptr) {
+        return FALSE;
+    }
+    if ((gdk_drop_get_actions(drop) & gtk_drop_target_get_actions(target)) == 0) {
+        return FALSE;
+    }
+    return gdk_content_formats_match_gtype(
+               gtk_drop_target_get_formats(target),
+               gdk_drop_get_formats(drop)) != G_TYPE_INVALID;
+}
+
+// The first dropped Markdown file opens in this window, as the Open dialog
+// does; the others open in windows of their own, as they do from the command
+// line. Other files are left out, and a drop with none keeps the document.
+gboolean LinuxApp::OnFilesDropped(
+    GtkDropTarget*,
+    const GValue* value,
+    double,
+    double,
+    gpointer data) {
+    auto* app = static_cast<LinuxApp*>(data);
+    if (!G_VALUE_HOLDS(value, GDK_TYPE_FILE_LIST)) {
+        return FALSE;
+    }
+    GSList* files = gdk_file_list_get_files(
+        static_cast<GdkFileList*>(g_value_get_boxed(value)));
+    std::vector<std::filesystem::path> paths;
+    bool skipped = false;
+    bool unsupported = false;
+    for (GSList* item = files;
+         item != nullptr && paths.size() < kMaximumForwardedPaths;
+         item = item->next) {
+        char* path = g_file_get_path(G_FILE(item->data));
+        if (path == nullptr) {
+            skipped = true;
+            continue;
+        }
+        std::filesystem::path dropped(path);
+        g_free(path);
+        if (!core::IsSupportedMarkdownPath(dropped)) {
+            unsupported = true;
+            continue;
+        }
+        paths.push_back(std::move(dropped));
+    }
+    g_slist_free(files);
+    if (paths.empty()) {
+        if (unsupported) {
+            app->SendStatus(
+                "LeanMark opens .md, .markdown, .mdown, and .mkd files.",
+                "warning");
+        } else if (skipped) {
+            app->SendStatus("LeanMark can open local files only.", "warning");
+        }
+        return TRUE;
+    }
+    app->OpenDocument(paths.front());
+    for (std::size_t index = 1; index < paths.size(); ++index) {
+        Create(app->application_, paths[index], false, nullptr);
+    }
+    if (skipped) {
+        app->SendStatus("LeanMark can open local files only.", "warning");
+    }
+    return TRUE;
 }
 
 void LinuxApp::OnDirectoryChanged(

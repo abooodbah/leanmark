@@ -118,6 +118,36 @@ bool IsSupportedMarkdownPath(const std::filesystem::path& path) {
            extension == L".mdown" || extension == L".mkd";
 }
 
+// Files dropped on the window land on the page, which hands them over as
+// WebView2 File objects with its "open-dropped" message: only those carry the
+// full paths. A drop opens as many files as a second launch may forward.
+std::vector<std::wstring> DroppedPaths(
+    ICoreWebView2WebMessageReceivedEventArgs* arguments) {
+    std::vector<std::wstring> paths;
+    ComPtr<ICoreWebView2WebMessageReceivedEventArgs2> arguments2;
+    ComPtr<ICoreWebView2ObjectCollectionView> objects;
+    UINT32 count = 0;
+    if (FAILED(arguments->QueryInterface(IID_PPV_ARGS(&arguments2))) ||
+        FAILED(arguments2->get_AdditionalObjects(&objects)) || objects == nullptr ||
+        FAILED(objects->get_Count(&count))) {
+        return paths;
+    }
+    for (UINT32 index = 0;
+         index < count && paths.size() < LeanMarkApp::kMaximumForwardedPaths;
+         ++index) {
+        ComPtr<IUnknown> object;
+        ComPtr<ICoreWebView2File> file;
+        wchar_t* path = nullptr;
+        if (SUCCEEDED(objects->GetValueAtIndex(index, &object)) && object != nullptr &&
+            SUCCEEDED(object.As(&file)) && SUCCEEDED(file->get_Path(&path)) &&
+            path != nullptr && path[0] != L'\0') {
+            paths.emplace_back(path);
+        }
+        CoTaskMemFree(path);
+    }
+    return paths;
+}
+
 int HexDigit(wchar_t value) {
     if (value >= L'0' && value <= L'9') {
         return value - L'0';
@@ -1759,6 +1789,10 @@ void LeanMarkApp::HandleWebMessage(
     }
     if (message == L"open-file") {
         OpenDocumentDialog();
+        return;
+    }
+    if (message == L"open-dropped") {
+        OpenDocuments(DroppedPaths(arguments));
         return;
     }
     if (message == L"reload") {
