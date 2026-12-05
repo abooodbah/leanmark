@@ -154,6 +154,10 @@ private:
         GObject* source,
         GAsyncResult* result,
         gpointer data);
+    static gboolean OnAcceptDrop(
+        GtkDropTarget* target,
+        GdkDrop* drop,
+        gpointer data);
     static gboolean OnFilesDropped(
         GtkDropTarget* target,
         const GValue* value,

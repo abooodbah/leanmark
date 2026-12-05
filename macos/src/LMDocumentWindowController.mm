@@ -21,6 +21,9 @@ namespace {
 NSString *const LMThemePreferenceKey = @"LeanMarkTheme";
 NSString *const LMZoomPreferenceKey = @"LeanMarkZoom";
 NSString *const LMTextWidthPreferenceKey = @"LeanMarkTextWidth";
+// One drop opens at most this many files, as on Windows, where it is also the
+// number of paths a second launch forwards.
+constexpr NSUInteger kMaximumForwardedPaths = 64;
 
 // The outline highlight on this engine: the first entry is current at the
 // top, a heading just above the reading line makes its entry current, the
@@ -295,8 +298,13 @@ NSString *StringFromUTF8(const std::string &value, NSString *fallback) {
     return URLs != nil ? URLs : @[];
 }
 
+// Only drags from other applications open files. A drag that starts inside
+// the page, such as a link to a local file, has a dragging source here; it
+// goes to WebKit as before, so a dropped link cannot open what a click on it
+// would refuse.
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
-    _draggingFiles = [self fileURLsInDrag:sender].count > 0;
+    _draggingFiles = sender.draggingSource == nil &&
+        [self fileURLsInDrag:sender].count > 0;
     return _draggingFiles ? NSDragOperationCopy : [super draggingEntered:sender];
 }
 
@@ -321,6 +329,9 @@ NSString *StringFromUTF8(const std::string &value, NSString *fallback) {
     }
     _draggingFiles = NO;
     NSArray<NSURL *> *URLs = [self fileURLsInDrag:sender];
+    if (URLs.count > kMaximumForwardedPaths) {
+        URLs = [URLs subarrayWithRange:NSMakeRange(0, kMaximumForwardedPaths)];
+    }
     // Opened after the drop returns: a file that cannot be opened shows a
     // modal error, which would otherwise hold Finder's drag until dismissed.
     dispatch_async(dispatch_get_main_queue(), ^{
