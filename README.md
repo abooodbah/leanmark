@@ -14,7 +14,7 @@ Mermaid diagrams and math formulas render offline too. LeanMark uses the system 
 
 ![Claude Code in a terminal writing PLAN.md on the left, and LeanMark reloading the file on the right](docs/images/leanmark-live-update.gif)
 
-*Claude Code writes PLAN.md on the left and ticks each box as it finishes a step. LeanMark reloads the file on the right. The first seconds, while Claude Code reads the project, are shortened.*
+*Claude Code writes PLAN.md on the left and ticks each box as it finishes a step. LeanMark reloads the file on the right. Pauses are shortened. The edits play at the speed they happened.*
 
 ![LeanMark showing a Mermaid flowchart and a table, with two documents open as tabs](docs/images/leanmark-mermaid.png)
 
@@ -46,7 +46,7 @@ LeanMark 是一款免费的 Markdown 阅读器，支持 Windows、Linux 和 macO
 
 ![左侧终端中的 Claude Code 编写 PLAN.md，右侧的 LeanMark 随之重新加载](docs/images/leanmark-live-update.gif)
 
-*左侧的 Claude Code 编写 PLAN.md，每完成一步就勾选一项。右侧的 LeanMark 随之重新加载。开头读取项目文件的几秒已缩短。*
+*左侧的 Claude Code 编写 PLAN.md，每完成一步就勾选一项。右侧的 LeanMark 随之重新加载。等待的部分已缩短，编辑过程按实际速度播放。*
 
 - **实时刷新**：文件在磁盘上被修改时，LeanMark 会重新加载页面，并保持当前的阅读位置。可以把计划或报告一直开着，看着它边写边更新。
 - **安全**：原始 HTML 处于关闭状态，远程内容会被阻止，因此文件无法运行自己的脚本，也无法从互联网加载任何内容。
@@ -83,7 +83,7 @@ LeanMark は Windows、Linux、macOS 向けの無料の Markdown リーダーで
 
 ![左のターミナルで Claude Code が PLAN.md を書き、右の LeanMark がそのファイルを再読み込みする様子](docs/images/leanmark-live-update.gif)
 
-*左の Claude Code が PLAN.md を書き、手順を終えるたびにチェックを入れます。右の LeanMark はそのたびに再読み込みします。最初にプロジェクトを読み込む数秒は短縮しています。*
+*左の Claude Code が PLAN.md を書き、手順を終えるたびにチェックを入れます。右の LeanMark はそのたびに再読み込みします。待ち時間は短縮し、編集の部分は実際の速さで再生しています。*
 
 - **自動再読み込み**：ファイルがディスク上で変更されると、LeanMark はページを再読み込みし、読んでいた位置を保ちます。計画やレポートを開いたままにして、書き進められる様子を見ることができます。
 - **安全**：生の HTML は無効で、外部のコンテンツはブロックされます。そのため、ファイルが独自のスクリプトを実行したり、インターネットから何かを読み込んだりすることはできません。
