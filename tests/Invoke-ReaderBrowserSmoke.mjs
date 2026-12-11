@@ -791,6 +791,19 @@ async function checkFootnotes(client, origin) {
     var chrome = document.querySelector(".chrome").getBoundingClientRect().bottom;
     return rect.top >= chrome - 1 && rect.bottom <= innerHeight + 1;
   })()`);
+  // A smooth scroll passes through the viewport before it stops, so the
+  // place is read once the page has stopped moving.
+  const settled = async () => {
+    let last = -1;
+    for (let tries = 0; tries < 40; tries += 1) {
+      const now = await client.evaluate("scrollY");
+      if (now === last) {
+        return;
+      }
+      last = now;
+      await delay(150);
+    }
+  };
   // Space before, between and after, so neither target sits at an end of the
   // page where the browser could not scroll it under the toolbar.
   await client.evaluate(`(function () {
@@ -816,6 +829,7 @@ async function checkFootnotes(client, origin) {
     var rect = target.getBoundingClientRect();
     return rect.top >= 0 && rect.bottom <= innerHeight;
   })()`, "the third note to come into view");
+  await settled();
   check(await placed("fn:3"), "following a reference at 200% shows its note below the toolbar");
   check(JSON.stringify(await client.evaluate("window.__posted.filter(function (m) { " +
     "return m.indexOf('open-link') === 0; })")) === "[]",
@@ -826,6 +840,7 @@ async function checkFootnotes(client, origin) {
     var rect = document.getElementById("fnref:3").getBoundingClientRect();
     return rect.top >= 0 && rect.bottom <= innerHeight;
   })()`, "the reference to come back into view");
+  await settled();
   check(await placed("fnref:3"), "the back link at 200% returns to the reference below the toolbar");
   await deliver({ type: "zoom", percent: 100 });
 }
