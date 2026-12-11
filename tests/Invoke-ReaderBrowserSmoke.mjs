@@ -1010,13 +1010,21 @@ async function checkCodeColours(client, origin) {
   }
 }
 
-// The copy button on code blocks: shown on hover or keyboard focus, named for
-// screen readers, copies the exact code through the host, says "Copied" for a
-// moment, and follows the interface language.
+// The copy button on code blocks. There is one button for the whole page,
+// not one per block: it moves over the block under the pointer or with
+// keyboard focus, sits in that block's top right corner, copies the block's
+// exact code through the host, says "Copied" for a moment, and follows the
+// interface language. A block itself stays as MD4C wrote it, plus a tab stop.
 async function checkCodeCopy(client, origin) {
   await client.send("Page.navigate", { url: origin + "/reader.html?lang=en" });
   await waitFor(client, 'window.__posted && window.__posted.indexOf("ready") >= 0',
     "the reader to load again for the code copy button");
+  // Opacity as it ends up: the fade is finished first, so a headless browser
+  // that is slow to draw frames does not leave it half way.
+  await client.evaluate(`window.__opacity = function (element) {
+    element.getAnimations().forEach(function (animation) { animation.finish(); });
+    return getComputedStyle(element).opacity;
+  }; true`);
   const deliver = (data) => client.evaluate(
     "window.__deliver(" + JSON.stringify(data) + "); true");
   const posted = () => client.evaluate("window.__posted.slice()");
@@ -1026,102 +1034,396 @@ async function checkCodeCopy(client, origin) {
     path: "/fixtures/code.md", documentBaseUrl: "", sourceBytes: html.length,
     hasMermaid: false, html,
   });
-  await deliver({ type: "host", copySource: true, copyText: true, tabs: true });
-  await show(CODE_HTML + '<h2>After</h2>\n<p>Inline <code>x</code>.</p>\n');
-  await waitFor(client, 'document.documentElement.dataset.codeState === "ready"',
-    "the code blocks for the copy button");
-
-  const layout = await client.evaluate(`(function () {
-    var blocks = Array.from(document.querySelectorAll("#article pre"));
-    return {
-      blocks: blocks.length,
-      wrapped: blocks.filter(function (pre) {
-        var wrapper = pre.parentElement;
-        return wrapper.classList.contains("code-block") &&
-          wrapper.querySelectorAll(":scope > button.copy-code").length === 1;
-      }).length,
-      buttons: document.querySelectorAll("#article .copy-code").length,
-      names: Array.from(document.querySelectorAll("#article .copy-code")).map(function (b) {
-        return b.getAttribute("aria-label") + "|" + b.type + "|" + b.textContent;
-      }),
-      resting: getComputedStyle(document.querySelector("#article .copy-code")).opacity,
-      // A browser without hover (touch, and Linux CI's headless Chrome)
-      // shows the button faintly at rest instead.
-      noHover: matchMedia("(hover: none)").matches,
-      text: document.getElementById("article").innerText
-    };
-  })()`);
-  check(layout.blocks === 6 && layout.wrapped === 6 && layout.buttons === 6 &&
-    layout.names.every((name) => name === "Copy code|button|"),
-  "every code block has one copy button named Copy code " + JSON.stringify(layout.names));
-  check(layout.resting === (layout.noHover ? "0.6" : "0") && !/Copy/.test(layout.text),
-    "the button is hidden at rest (faint without hover) and adds no text to the document " +
-    JSON.stringify({ resting: layout.resting, noHover: layout.noHover }));
-
-  // Hover and keyboard focus show it.
-  const point = await client.evaluate(`(function () {
-    var pre = document.querySelector("#article pre");
+  const copies = async () => (await posted()).filter((m) => m.startsWith("copy-text|"));
+  const mouse = (x, y, type = "mouseMoved") => client.send("Input.dispatchMouseEvent",
+    { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 });
+  // The block's centre after scrolling it into view.
+  const blockPoint = (index) => client.evaluate(`(function () {
+    var pre = document.querySelectorAll("#article pre")[${index}];
     pre.scrollIntoView({ block: "center" });
     var rect = pre.getBoundingClientRect();
     return { x: rect.left + 40, y: rect.top + rect.height / 2 };
   }())`);
-  await client.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+  const hover = async (index) => {
+    const point = await blockPoint(index);
+    await mouse(point.x, point.y);
+    await waitFor(client, 'window.__opacity(document.querySelector(".copy-code")) === "1"',
+      "the copy button to show over block " + index, 3);
+  };
+  const leave = async () => {
+    await mouse(2, 2);
+    await delay(400);
+  };
+  // Where the button is against a block, in screen pixels: #69's button was
+  // 28 px, 8 px in from the block's top and right edges, all times the zoom.
+  const placement = (index) => client.evaluate(`(function () {
+    var pre = document.querySelectorAll("#article pre")[${index}].getBoundingClientRect();
+    var button = document.querySelector(".copy-code");
+    var rect = button.getBoundingClientRect();
+    var style = getComputedStyle(button);
+    return { top: rect.top - pre.top, right: pre.right - rect.right,
+      width: rect.width, opacity: window.__opacity(button), events: style.pointerEvents,
+      hidden: document.getElementById("codeCopy").getAttribute("aria-hidden") };
+  })()`);
+  const buttonCentre = () => client.evaluate(`(function () {
+    var rect = document.querySelector(".copy-code").getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }())`);
+  // Tab with Alt (1), Ctrl (2), Meta (4) or Shift (8).
+  const tab = async (modifiers = 0) => {
+    for (const type of ["rawKeyDown", "keyUp"]) {
+      await client.send("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab",
+        windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9, modifiers });
+    }
+  };
+  const activeIs = (expression) => client.evaluate("document.activeElement === " + expression);
+  const BLOCK = (index) => 'document.querySelectorAll("#article pre")[' + index + "]";
+  const BUTTON = 'document.querySelector(".copy-code")';
+  const near = (a, b) => Math.abs(a - b) <= 1;
+  const placed = (where, zoom) => near(where.top, 8 * zoom) && near(where.right, 8 * zoom) &&
+    near(where.width, 28 * zoom);
+  const copyFrom = async (index) => {
+    await hover(index);
+    await client.evaluate('document.querySelector(".copy-code").click(); true');
+  };
+
+  await deliver({ type: "host", copySource: true, copyText: true, tabs: true });
+
+  // A long document adds two elements per block, its pre and code, and
+  // nothing else: no wrapper, no button and no status per block.
+  const countFor = async (blocks) => {
+    await show("<p>Start</p>\n" + "<pre><code>block\n</code></pre>\n".repeat(blocks));
+    return client.evaluate('document.querySelectorAll("*").length');
+  };
+  const one = await countFor(1);
+  const forty = await countFor(40);
+  const perBlock = await client.evaluate(`(function () {
+    var pres = Array.from(document.querySelectorAll("#article pre"));
+    return {
+      blocks: pres.length,
+      bare: pres.filter(function (pre) {
+        return pre.parentElement.id === "article" && pre.attributes.length === 1 &&
+          pre.getAttribute("tabindex") === "0" && pre.childElementCount === 1 &&
+          pre.firstElementChild.tagName === "CODE";
+      }).length,
+      buttons: document.querySelectorAll(".copy-code").length,
+      statuses: document.querySelectorAll(".copy-code-status").length,
+      inArticle: document.querySelectorAll("#article button, #article .code-block").length
+    };
+  })()`);
+  check(forty - one === 39 * 2 && perBlock.blocks === 40 && perBlock.bare === 40 &&
+    perBlock.buttons === 1 && perBlock.statuses === 1 && perBlock.inArticle === 0,
+  "40 code blocks add only their pre and code, with one copy button for the page " +
+    JSON.stringify({ one, forty, perBlock }));
+
+  const QUOTED = "<blockquote>\n<pre><code>quoted code\n</code></pre>\n</blockquote>\n";
+  const WIDE = "<pre><code>" + "wide ".repeat(80) + "end\n</code></pre>\n";
+  const RAW = "<pre>raw pre, no code element\n</pre>\n";
+  await show(CODE_HTML + WIDE + QUOTED + RAW +
+    "<h2>After</h2>\n<p>Inline <code>x</code>.</p>\n");
+  await waitFor(client, 'document.documentElement.dataset.codeState === "ready"',
+    "the code blocks for the copy button");
+
+  const resting = await client.evaluate(`(function () {
+    var button = document.querySelector(".copy-code");
+    return {
+      name: button.getAttribute("aria-label") + "|" + button.title + "|" + button.type +
+        "|" + button.textContent,
+      opacity: window.__opacity(button),
+      events: getComputedStyle(button).pointerEvents,
+      hidden: document.getElementById("codeCopy").getAttribute("aria-hidden"),
+      text: document.getElementById("article").innerText
+    };
+  })()`);
+  check(resting.name === "Copy code|Copy code|button|" && resting.opacity === "0" &&
+    resting.events === "none" && resting.hidden === "true" && !/Copy/.test(resting.text),
+  "the copy button is named Copy code, hidden and out of reach at rest, and adds no " +
+    "text to the document " + JSON.stringify({ ...resting, text: undefined }));
+
+  // Hover shows it in the block's top right corner and moves it from block
+  // to block; the pointer can go onto it; it hides when the pointer leaves.
+  await hover(0);
+  const first = await placement(0);
+  check(placed(first, 1) && first.opacity === "1" && first.events === "auto" &&
+    first.hidden === null,
+  "hovering a code block shows the button in its top right corner " + JSON.stringify(first));
+  await hover(2);
+  const third = await placement(2);
+  check(placed(third, 1) && third.opacity === "1",
+    "hovering another block moves the button there " + JSON.stringify(third));
+  const onButton = await client.evaluate(`(function () {
+    var rect = document.querySelector(".copy-code").getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }())`);
+  await mouse(onButton.x, onButton.y);
   await delay(400);
-  check(await client.evaluate(
-    'getComputedStyle(document.querySelector("#article .copy-code")).opacity') === "1",
-  "hovering a code block shows its copy button");
-  await client.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2 });
+  check((await placement(2)).opacity === "1", "the button stays while the pointer is on it");
+  await leave();
+  const away = await placement(2);
+  check(away.opacity === "0" && away.events === "none" && away.hidden === "true",
+    "the button hides when the pointer leaves the block and the button " + JSON.stringify(away));
+  // From the button straight out of the page hides it too.
+  await hover(1);
+  const fromButton = await client.evaluate(`(function () {
+    var rect = document.querySelector(".copy-code").getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }())`);
+  await mouse(fromButton.x, fromButton.y);
+  await leave();
+  check((await placement(1)).opacity === "0", "leaving from the button hides it");
+
+  // Moving over the spans of one block does not move or measure anything.
+  await hover(0);
+  const span = await blockPoint(0);
+  await client.evaluate(`window.__measured = 0;
+    window.__rect = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function () {
+      window.__measured += 1;
+      return window.__rect.call(this);
+    }; true`);
+  for (const dx of [0, 30, 60, 90, 120, 150]) {
+    await mouse(span.x + dx, span.y - 10);
+    await mouse(span.x + dx, span.y + 10);
+  }
+  await delay(200);
+  const measured = await client.evaluate("window.__measured");
+  await client.evaluate("Element.prototype.getBoundingClientRect = window.__rect; true");
+  check(measured === 0 && (await placement(0)).opacity === "1",
+    "moving within a block keeps the button without measuring again (" + measured + ")");
+  await leave();
+
+  // A pre without a code element is not a code block: no tab stop, no button.
+  const raw = await blockPoint(8);
+  await mouse(raw.x, raw.y);
+  await delay(400);
+  check((await placement(8)).opacity === "0" &&
+    await client.evaluate("!" + BLOCK(8) + '.hasAttribute("tabindex")'),
+  "a pre without code gets no button and no tab stop");
+  await leave();
+
+  // Code scrolled sideways, a block inside a quote, and zoom.
+  await client.evaluate('document.querySelectorAll("#article pre")[6].scrollLeft = 300; true');
+  await hover(6);
+  const wide = await placement(6);
+  check(await client.evaluate('document.querySelectorAll("#article pre")[6].scrollLeft') > 0 &&
+    placed(wide, 1) && wide.opacity === "1",
+  "on code scrolled sideways the button stays in the block's corner " + JSON.stringify(wide));
+  await hover(7);
+  const quoted = await placement(7);
+  check(placed(quoted, 1), "on a block inside a quote too " + JSON.stringify(quoted));
+  await leave();
+  await deliver({ type: "zoom", percent: 200 });
+  await hover(0);
+  const zoomed = await placement(0);
+  check(placed(zoomed, 2) && zoomed.opacity === "1",
+    "at 200% the button is twice the size, in the same corner " + JSON.stringify(zoomed));
+  // A zoom change while the button shows moves it with the block.
+  await deliver({ type: "zoom", percent: 150 });
+  await delay(100);
+  const rezoomed = await placement(0);
+  check(placed(rezoomed, 1.5), "a zoom change keeps the button on its block " +
+    JSON.stringify(rezoomed));
+  await leave();
+  await client.evaluate('document.documentElement.setAttribute("data-zoom-fallback", ""); true');
+  await hover(0);
+  const scaled = await placement(0);
+  check(placed(scaled, 1.5), "with the scale fallback for zoom too " + JSON.stringify(scaled));
+  await leave();
+  await client.evaluate('document.documentElement.removeAttribute("data-zoom-fallback"); true');
+  await deliver({ type: "zoom", percent: 100 });
+
+  // Content above that grows, such as a late image, moves the button with
+  // its block. The block is reached with Tab, so the pointer plays no part.
+  await client.evaluate(BLOCK(1) + ".focus(); true");
+  for (let step = 0; step < 3 && !(await activeIs(BLOCK(2))); step += 1) {
+    await tab();
+  }
+  await client.evaluate('document.querySelector("#article h1").style.paddingTop = "120px"; true');
+  await delay(200);
+  const grown = await placement(2);
+  await client.evaluate('document.querySelector("#article h1").style.paddingTop = ""; ' +
+    "document.activeElement.blur(); true");
+  check(await activeIs("document.body") && placed(grown, 1) && grown.opacity === "1",
+    "content growing above keeps the button on its block " + JSON.stringify(grown));
+
+  // A real click on the button: once the pointer leaves, it hides, though
+  // the button keeps the click's focus.
+  await hover(3);
+  const press3 = await buttonCentre();
+  await clearPosted();
+  await mouse(press3.x, press3.y);
+  await mouse(press3.x, press3.y, "mousePressed");
+  await mouse(press3.x, press3.y, "mouseReleased");
+  const clicked = await copies();
+  check(JSON.stringify(clicked) === JSON.stringify(["copy-text|1|just text"]),
+    "a click on the button copies its block " + JSON.stringify(clicked));
+  await leave();
+  check(await activeIs(BUTTON) && (await placement(3)).opacity === "0",
+    "after a click the button hides when the pointer leaves");
+  await deliver({ type: "copied", requestId: 1, ok: true });
+  await delay(1700);
+  await client.evaluate("document.activeElement.blur(); true");
+
+  // The button takes the code block's colours in every theme, and does not print.
+  await hover(0);
+  for (const theme of ["light", "dark", "dim", "dusk"]) {
+    await deliver({ type: "theme", value: theme });
+    const look = await client.evaluate(`(function () {
+      var pre = getComputedStyle(document.querySelector("#article pre"));
+      var button = getComputedStyle(document.querySelector(".copy-code"));
+      return [pre.backgroundColor, pre.borderTopColor, button.backgroundColor,
+        button.borderTopColor];
+    })()`);
+    check(look[0] === look[2] && look[1] === look[3],
+      "the button has the code block's background and border in the " + theme +
+      " theme " + JSON.stringify(look));
+  }
+  await deliver({ type: "theme", value: "light" });
+  await client.send("Emulation.setEmulatedMedia", { media: "print" });
+  check(await client.evaluate('getComputedStyle(document.getElementById("codeCopy")).display') ===
+    "none", "the copy button does not print");
+  await client.send("Emulation.setEmulatedMedia", { media: "" });
+  await leave();
+
+  // A mouse click puts focus in a block, but only the pointer keeps the
+  // button there.
+  const inside = await blockPoint(1);
+  await mouse(inside.x, inside.y, "mousePressed");
+  await mouse(inside.x, inside.y, "mouseReleased");
+  await leave();
+  check(await client.evaluate('document.activeElement === document.querySelectorAll("#article pre")[1]') &&
+    (await placement(1)).opacity === "0",
+  "a block focused by a click does not keep the button once the pointer leaves");
+
+  // Keyboard: Tab reaches the block and shows the button, Tab again reaches
+  // the button, and Tab from there goes on to the next block.
   await client.evaluate('document.querySelector("#article h1").tabIndex = -1; ' +
     'document.querySelector("#article h1").focus(); true');
-  let focused = "";
-  for (let step = 0; step < 6 && focused !== "copy-code"; step += 1) {
+  // The heading's own copy button may come first.
+  for (let step = 0; step < 4 && !(await client.evaluate(
+    'document.activeElement.tagName === "PRE"')); step += 1) {
     await press(client, "Tab");
-    focused = await client.evaluate("document.activeElement.className");
   }
   await delay(400);
-  check(focused === "copy-code" && await client.evaluate(
-    'getComputedStyle(document.activeElement).opacity') === "1",
-  "Tab reaches the copy button and shows it (" + focused + ")");
+  const keyed = await placement(0);
+  check(await client.evaluate('document.activeElement === document.querySelector("#article pre")') &&
+    placed(keyed, 1) && keyed.opacity === "1",
+  "Tab reaches the first block and shows its button " + JSON.stringify(keyed));
+  await press(client, "Tab");
+  const reached = await placement(0);
+  check(await activeIs(BUTTON) && reached.opacity === "1" && reached.hidden === null,
+    "Tab again reaches the copy button " + JSON.stringify(reached));
+  // While it has keyboard focus, pointing at another block does not take it away.
+  await hover(2);
+  await leave();
+  const kept = await placement(0);
+  check(await activeIs(BUTTON) && placed(kept, 1) && kept.opacity === "1",
+    "the focused button stays on its block while the pointer moves " + JSON.stringify(kept));
 
   // Enter copies the exact code, without the colour markup or the final
   // newline, through the host.
   await clearPosted();
-  // A key press with its character, so the focused button is activated.
   for (const type of ["keyDown", "keyUp"]) {
     await client.send("Input.dispatchKeyEvent", {
       type, key: "Enter", code: "Enter", text: type === "keyDown" ? "\r" : undefined,
       windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13,
     });
   }
-  const copies = (await posted()).filter((message) => message.startsWith("copy-text|"));
-  check(JSON.stringify(copies) === JSON.stringify(["copy-text|1|function greet(name) {\n" +
+  const sent = await copies();
+  check(JSON.stringify(sent) === JSON.stringify(["copy-text|2|function greet(name) {\n" +
     '  // Say hello.\n  return "Hello, " + name + 42;\n}']),
-  "the button asks the host to copy the raw code " + JSON.stringify(copies));
-  await deliver({ type: "copied", requestId: 1, ok: true });
+  "the button asks the host to copy the raw code " + JSON.stringify(sent));
+  await deliver({ type: "copied", requestId: 2, ok: true });
   const copied = await client.evaluate(`(function () {
-    var button = document.querySelector("#article .copy-code");
+    var button = document.querySelector(".copy-code");
     return { mark: button.hasAttribute("data-copied"),
       status: button.previousElementSibling.textContent,
-      opacity: getComputedStyle(button).opacity };
+      opacity: window.__opacity(button) };
   })()`);
   await waitFor(client, 'document.getElementById("liveStatus").textContent === "Code copied."',
     "the copy to be announced", 3);
   check(copied.mark && copied.status === "Copied" && copied.opacity === "1",
     "a copy shows Copied beside the button " + JSON.stringify(copied));
   await delay(1700);
-  check(await client.evaluate('(function () { var b = document.querySelector("#article .copy-code"); ' +
+  check(await client.evaluate('(function () { var b = document.querySelector(".copy-code"); ' +
     'return !b.hasAttribute("data-copied") && b.previousElementSibling.textContent === ""; })()'),
   "Copied goes away after a moment");
+  await press(client, "Tab");
+  check(await activeIs(BLOCK(1)), "Tab from the button goes on to the next block");
+  await press(client, "Tab");
+  check(await activeIs(BUTTON) && placed(await placement(1), 1),
+    "Tab from the second block reaches the button on that block");
+  await tab(8);
+  check(await activeIs(BLOCK(1)), "Shift+Tab from the button goes back to its block");
+  await tab(8);
+  check(!(await activeIs(BUTTON)) && !(await activeIs(BLOCK(1))),
+    "Shift+Tab from a block goes back past it, not to the button");
+  await client.evaluate(BLOCK(1) + ".focus(); true");
+  for (const [name, modifiers] of [["Alt", 1], ["Ctrl", 2], ["Meta", 4]]) {
+    await client.evaluate(BLOCK(1) + ".focus(); true");
+    await tab(modifiers);
+    check(!(await activeIs(BUTTON)), name + "+Tab on a block is left to the browser and the app");
+  }
+  await client.evaluate(BLOCK(1) + ".focus(); true");
+  await press(client, "Tab");
+  check(await activeIs(BUTTON), "the button again");
+  await client.evaluate("document.activeElement.blur(); true");
+  await delay(400);
+  check((await placement(1)).opacity === "0", "the button hides when it loses focus");
+  // Tab on a block while the pointer holds the button on another block goes
+  // on through the page.
+  await client.evaluate(BLOCK(0) + ".focus(); true");
+  await hover(2);
+  await tab();
+  check(await activeIs(BLOCK(1)),
+    "Tab on a block goes on when the button is on the block under the pointer");
+  await leave();
+  await client.evaluate("document.activeElement.blur(); true");
+  await delay(400);
+  check((await placement(1)).opacity === "0", "the button hides when the block loses focus");
+
+  // Copied stays for its moment when the pointer leaves, and a copy that
+  // ends after the button moved to another block marks nothing.
+  await clearPosted();
+  await copyFrom(1);
+  await deliver({ type: "copied", requestId: 3, ok: true });
+  await leave();
+  check(await client.evaluate('document.querySelector(".copy-code").hasAttribute("data-copied") && ' +
+    'window.__opacity(document.querySelector(".copy-code")) === "1"'),
+  "Copied stays for its moment after the pointer leaves");
+  await delay(1700);
+  // A second copy starts its own moment.
+  await copyFrom(1);
+  await deliver({ type: "copied", requestId: 4, ok: true });
+  await delay(1000);
+  await copyFrom(1);
+  await deliver({ type: "copied", requestId: 5, ok: true });
+  await delay(800);
+  check(await client.evaluate(BUTTON + '.hasAttribute("data-copied")'),
+    "a second copy keeps Copied for its own moment");
+  // Moving to another block takes Copied away.
+  await hover(2);
+  check(await client.evaluate("!" + BUTTON + '.hasAttribute("data-copied") && ' +
+    'document.querySelector(".copy-code-status").textContent === ""'),
+  "the button moved to another block does not say Copied");
+  await delay(1000);
+  await copyFrom(0);
+  await hover(2);
+  await deliver({ type: "copied", requestId: 6, ok: true });
+  check(await client.evaluate('!document.querySelector(".copy-code").hasAttribute("data-copied")'),
+    "a copy answered after the button moved on does not mark the new block");
+  await leave();
 
   // Markup characters copy as themselves; a failed copy shows no Copied.
   await clearPosted();
-  await client.evaluate('document.querySelectorAll("#article .copy-code")[5].click(); true');
-  check(JSON.stringify((await posted()).filter((m) => m.startsWith("copy-text|"))) ===
-    JSON.stringify(['copy-text|2|<script>alert("x")</script>\n<img src=x onerror=alert(1)>']),
+  await copyFrom(5);
+  check(JSON.stringify(await copies()) ===
+    JSON.stringify(['copy-text|7|<script>alert("x")</script>\n<img src=x onerror=alert(1)>']),
   "code that looks like HTML is copied as its text");
-  await deliver({ type: "copied", requestId: 2, ok: false });
-  check(await client.evaluate('!document.querySelectorAll("#article .copy-code")[5]' +
-    '.hasAttribute("data-copied")'), "a failed copy does not say Copied");
+  await deliver({ type: "copied", requestId: 7, ok: false });
+  check(await client.evaluate('!document.querySelector(".copy-code").hasAttribute("data-copied")'),
+    "a failed copy does not say Copied");
+  await leave();
 
   // A host without copy-text: the page writes the clipboard itself.
   await deliver({ type: "host", copySource: true, tabs: true });
@@ -1130,25 +1432,34 @@ async function checkCodeCopy(client, origin) {
     navigator.clipboard.writeText = function (text) {
       window.__written.push(text);
       return Promise.resolve();
-    };
-    document.querySelectorAll("#article .copy-code")[1].click(); true`);
-  await waitFor(client, 'document.querySelectorAll("#article .copy-code")[1].hasAttribute("data-copied")',
+    }; true`);
+  await copyFrom(1);
+  await waitFor(client, 'document.querySelector(".copy-code").hasAttribute("data-copied")',
     "the page's own copy", 3);
   check(JSON.stringify(await client.evaluate("window.__written")) ===
     JSON.stringify(["def area(r):\n    return 3.14 * r * r"]) &&
-    !(await posted()).some((m) => m.startsWith("copy-text|")),
+    (await copies()).length === 0,
   "without host copy the page copies the code itself");
+  await leave();
 
   // The page sends at most 2,000,000 characters, the hosts' limit; a longer
   // block says the copy failed and asks the host for nothing.
   const long = (length) => "<pre><code>" + "x".repeat(length) + "\n</code></pre>\n";
   await deliver({ type: "host", copySource: true, copyText: true, tabs: true });
-  await show(long(2000000) + long(2000001));
-  await waitFor(client, 'document.querySelectorAll("#article .copy-code").length === 2',
-    "the two long blocks");
   await clearPosted();
-  await client.evaluate('document.querySelectorAll("#article .copy-code")[0].click(); ' +
-    'document.querySelectorAll("#article .copy-code")[1].click(); true');
+  await copyFrom(0);
+  await deliver({ type: "copied", requestId: 8, ok: true });
+  check(await client.evaluate('document.querySelector(".copy-code").hasAttribute("data-copied")'),
+    "Copied shows before the document changes");
+  await show(long(2000000) + long(2000001));
+  await waitFor(client, 'document.querySelectorAll("#article pre").length === 2',
+    "the two long blocks");
+  check(await client.evaluate('!document.querySelector(".copy-code").hasAttribute("data-copied") && ' +
+    'document.querySelector(".copy-code-status").textContent === ""'),
+  "a new document does not carry Copied over from the last one");
+  await clearPosted();
+  await copyFrom(0);
+  await copyFrom(1);
   const longCopies = await client.evaluate('window.__posted.filter(function (m) { ' +
     'return m.indexOf("copy-text|") === 0; }).map(function (m) { ' +
     'return m.length - m.indexOf("|", 10) - 1; })');
@@ -1158,9 +1469,28 @@ async function checkCodeCopy(client, origin) {
     '"LeanMark could not copy to the clipboard."'),
   "a block of 2,000,000 characters goes to the host and a longer one says the copy failed " +
     JSON.stringify(longCopies));
+  await leave();
   await show(CODE_HTML);
   await waitFor(client, 'document.documentElement.dataset.codeState === "ready"',
     "the code blocks again");
+
+  // A new document while the pointer is on the button takes the button away,
+  // and with no block a click on it asks for nothing.
+  await hover(1);
+  const onIt = await buttonCentre();
+  await mouse(onIt.x, onIt.y);
+  await show("<p>Short.</p>\n");
+  await delay(400);
+  check(await client.evaluate('!document.getElementById("codeCopy").hasAttribute("data-shown") && ' +
+    "window.__opacity(" + BUTTON + ') === "0"'),
+  "a new document takes the button off the last document's block");
+  await clearPosted();
+  await client.evaluate(BUTTON + ".click(); true");
+  check((await copies()).length === 0, "the button with no block copies nothing");
+  await leave();
+  await show(CODE_HTML);
+  await waitFor(client, 'document.documentElement.dataset.codeState === "ready"',
+    "the code blocks once more");
 
   // The labels follow the interface language.
   for (const [language, name, done] of [["zh-CN", "复制代码", "已复制"],
@@ -1168,17 +1498,34 @@ async function checkCodeCopy(client, origin) {
     await deliver({ type: "host", copySource: true, copyText: true, tabs: true,
       language, systemLanguage: "en-US" });
     await clearPosted();
-    await client.evaluate('document.querySelectorAll("#article .copy-code")[2].click(); true');
-    const id = Number(((await posted()).find((m) => m.startsWith("copy-text|")) || "").split("|")[1]);
+    await copyFrom(2);
+    const id = Number(((await copies())[0] || "").split("|")[1]);
     await deliver({ type: "copied", requestId: id, ok: true });
     const label = await client.evaluate(`(function () {
-      var button = document.querySelectorAll("#article .copy-code")[2];
+      var button = document.querySelector(".copy-code");
       return [button.getAttribute("aria-label"), button.title,
         button.previousElementSibling.textContent];
     })()`);
     check(JSON.stringify(label) === JSON.stringify([name, name, done]),
       "the copy button speaks " + language + " " + JSON.stringify(label));
+    await leave();
   }
+
+  // An engine without :focus-visible shows the button for any focus.
+  await client.evaluate(`window.__matches = Element.prototype.matches;
+    Element.prototype.matches = function (selector) {
+      if (selector === ":focus-visible") {
+        throw new SyntaxError("unsupported");
+      }
+      return window.__matches.call(this, selector);
+    }; true`);
+  await client.evaluate(BLOCK(0) + ".focus(); true");
+  await delay(400);
+  const fallback = await placement(0);
+  await client.evaluate("Element.prototype.matches = window.__matches; " +
+    "document.activeElement.blur(); true");
+  check(placed(fallback, 1) && fallback.opacity === "1",
+    "without :focus-visible a focused block still shows the button " + JSON.stringify(fallback));
 }
 
 // The version line and the optional update check (docs/update-check.md).

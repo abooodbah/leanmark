@@ -1655,17 +1655,32 @@ void LinuxApp::StartSmokeProbe() {
   // The first code block's copy button must get the host's answer: the host
   // writes the clipboard and the page marks the button. The block is made
   // 100,000 characters long first, far past the limit for other messages.
+  // One button serves every block; the pointer brings it to the block's top
+  // right corner, and the block itself gets no element. The button is 28 px
+  // and 8 px in from the corner, times the zoom a settings test leaves.
   function copyCodeWorks(done) {
-    var button = document.querySelector("#article .copy-code");
-    if (!document.querySelector("#article pre")) {
+    var pre = document.querySelector("#article pre");
+    var buttons = document.querySelectorAll(".copy-code");
+    if (!pre) {
       done(true, "none");
       return;
     }
-    if (!button) {
-      done(false, "no button");
+    if (buttons.length !== 1 ||
+        document.querySelector("#article .copy-code, #article .code-block")) {
+      done(false, buttons.length + " buttons");
       return;
     }
-    button.parentElement.querySelector("pre > code").textContent =
+    var button = buttons[0];
+    pre.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    var block = pre.getBoundingClientRect();
+    var rect = button.getBoundingClientRect();
+    var inset = 8 * rect.width / 28;
+    if (Math.abs(block.right - rect.right - inset) > 1 ||
+        Math.abs(rect.top - block.top - inset) > 1) {
+      done(false, "placed " + (block.right - rect.right) + "," + (rect.top - block.top));
+      return;
+    }
+    pre.querySelector(":scope > code").textContent =
       new Array(100001).join("x") + "\n";
     button.click();
     var tries = 0;
