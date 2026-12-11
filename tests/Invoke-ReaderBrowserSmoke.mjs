@@ -846,14 +846,22 @@ async function checkCodeColours(client, origin) {
   });
   await deliver({ type: "host", copySource: true, tabs: true });
   await show('<h1>Plain</h1>\n<p>Inline <code>const x</code>.</p>\n' +
-    '<pre><code>const untagged = 1;\n</code></pre>\n', "plain.md");
+    '<pre><code>const untagged = 1;\n</code></pre>\n' +
+    '<pre><code class="language-text">plain text\n</code></pre>\n', "plain.md");
   await waitFor(client, 'document.documentElement.dataset.renderState === "ready"',
     "the document without tagged code");
   await delay(300);
   check(await client.evaluate(
     '!window.hljs && !document.querySelector(\'script[src*="highlight"]\') && ' +
     '!document.documentElement.dataset.codeState'),
-  "a document without a tagged code block does not load highlight.js");
+  "a document with only untagged or text blocks does not load highlight.js");
+
+  // highlight.js reports an unknown language on the console; the page asks
+  // it only about languages it knows.
+  await client.evaluate(`window.__consoleErrors = [];
+    console.error = function () {
+      window.__consoleErrors.push(Array.from(arguments).join(" "));
+    }; true`);
 
   await show(CODE_HTML, "code.md");
   await waitFor(client, 'document.documentElement.dataset.codeState === "ready"',
@@ -878,8 +886,10 @@ async function checkCodeColours(client, origin) {
     byLanguage.python.kinds.includes("hljs-keyword") &&
     byLanguage.sh.kinds.length > 0,
   "tagged blocks in known languages and aliases are coloured " + JSON.stringify(blocks));
-  check(byLanguage.nosuchlanguage.kinds.length === 0 && byLanguage[""].kinds.length === 0,
-    "an unknown language and an untagged block stay plain " + JSON.stringify(blocks));
+  check(byLanguage.nosuchlanguage.kinds.length === 0 && byLanguage[""].kinds.length === 0 &&
+    JSON.stringify(await client.evaluate("window.__consoleErrors")) === "[]",
+  "an unknown language and an untagged block stay plain, with nothing on the console " +
+    JSON.stringify(blocks));
   check(blocks.every((block) => block.elements.length === 0) &&
     byLanguage.html.text === '<script>alert("x")</script>\n<img src=x onerror=alert(1)>\n' &&
     await client.evaluate('!document.querySelector("#article script, #article img")'),
@@ -958,7 +968,9 @@ async function checkCodeColours(client, origin) {
   // leaves the block plain.
   for (const [name, markup] of [
     ["an element other than span", '<img src="x" onerror="window.__bad = 1">let a = 1;'],
+    ["a link with a highlight.js class", '<a class="hljs-keyword">let</a> a = 1;'],
     ["an attribute other than class", '<span class="hljs-keyword" onclick="x()">let</span> a = 1;'],
+    ["a class that is not highlight.js's", '<span class="copy-section">let</span> a = 1;'],
     ["different text", '<span class="hljs-keyword">var</span> a = 1;'],
   ]) {
     await client.evaluate(`window.hljs = {
