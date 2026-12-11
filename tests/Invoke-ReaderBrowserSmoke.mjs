@@ -1263,6 +1263,21 @@ async function checkCodeCopy(client, origin) {
   await client.evaluate("document.activeElement.blur(); true");
   check(placed(refit, 1.5) && refit.opacity === "1",
     "a zoom change keeps the button on a block reached with Tab " + JSON.stringify(refit));
+  // A wider window moves the centred column sideways without changing its
+  // size, so only the layout pass can move the button with it.
+  await client.evaluate(BLOCK(1) + ".focus(); true");
+  for (let step = 0; step < 3 && !(await activeIs(BLOCK(2))); step += 1) {
+    await tab();
+  }
+  const metrics = (width) => client.send("Emulation.setDeviceMetricsOverride",
+    { width, height: 900, deviceScaleFactor: 1, mobile: false });
+  await metrics(1000);
+  await delay(200);
+  const widened = await placement(2);
+  await metrics(1200);
+  await client.evaluate("document.activeElement.blur(); true");
+  check(placed(widened, 1) && widened.opacity === "1",
+    "a window resize keeps the button on a block reached with Tab " + JSON.stringify(widened));
 
   // A real click on the button: once the pointer leaves, it hides, though
   // the button keeps the click's focus.
