@@ -66,6 +66,10 @@ bool StartsWithInsensitive(
     return true;
 }
 
+// A code block's copy: the page sends at most 2,000,000 UTF-16 units, at most
+// three UTF-8 bytes each.
+constexpr std::size_t kCopyTextMaxBytes = 6000000;
+
 bool ParseInteger(std::string_view text, long long minimum, long long maximum,
                   long long& value) {
     long long parsed = 0;
@@ -711,7 +715,8 @@ void LinuxApp::HandleMessage(std::string_view message) {
     if (message == "ready") {
         readerReady_ = true;
         SendJson(
-            "{\"type\":\"host\",\"copySource\":true,\"tabs\":false,\"zoom\":" +
+            "{\"type\":\"host\",\"copySource\":true,\"copyText\":true,"
+            "\"tabs\":false,\"zoom\":" +
             std::to_string(std::lround(zoom_ * 100.0)) + ",\"width\":\"" +
             core::TextWidthName(width_) + "\",\"version\":\"" +
             core::EscapeJsonString(LEANMARK_VERSION) +
@@ -793,6 +798,10 @@ void LinuxApp::HandleMessage(std::string_view message) {
         CopySource(message.substr(12));
         return;
     }
+    if (StartsWithInsensitive(message, "copy-text|")) {
+        CopyText(message.substr(10));
+        return;
+    }
     if (StartsWithInsensitive(message, "zoom|")) {
         const std::string action = LowercaseAscii(std::string(message.substr(5)));
         const int direction = action == "in" ? 1 : action == "out" ? -1 : 0;
@@ -837,6 +846,24 @@ void LinuxApp::SendCopyResult(long long requestId, bool ok) {
     SendJson(
         "{\"type\":\"copied\",\"requestId\":" + std::to_string(requestId) +
         ",\"ok\":" + (ok ? "true" : "false") + "}");
+}
+
+// requestId|text, from a code block's copy button. The text is the page's
+// own; OnScriptMessage has capped its length, and it must be UTF-8.
+void LinuxApp::CopyText(std::string_view arguments) {
+    const std::size_t bar = arguments.find('|');
+    long long requestId = 0;
+    if (bar == std::string_view::npos ||
+        !ParseInteger(arguments.substr(0, bar), 0, 4294967295ll, requestId)) {
+        return;
+    }
+    const std::string text(arguments.substr(bar + 1));
+    if (!g_utf8_validate(text.data(), -1, nullptr)) {
+        SendCopyResult(requestId, false);
+        return;
+    }
+    gdk_clipboard_set_text(gtk_widget_get_clipboard(window_), text.c_str());
+    SendCopyResult(requestId, true);
 }
 
 void LinuxApp::CopySource(std::string_view arguments) {
@@ -1625,6 +1652,34 @@ void LinuxApp::StartSmokeProbe() {
       done(state === "ready" && !!window.hljs, state + " spans " + coloured);
     }());
   }
+  // The first code block's copy button must get the host's answer: the host
+  // writes the clipboard and the page marks the button. The block is made
+  // 100,000 characters long first, far past the limit for other messages.
+  function copyCodeWorks(done) {
+    var button = document.querySelector("#article .copy-code");
+    if (!document.querySelector("#article pre")) {
+      done(true, "none");
+      return;
+    }
+    if (!button) {
+      done(false, "no button");
+      return;
+    }
+    button.parentElement.querySelector("pre > code").textContent =
+      new Array(100001).join("x") + "\n";
+    button.click();
+    var tries = 0;
+    (function next() {
+      if (button.hasAttribute("data-copied")) {
+        done(true, "copied");
+      } else if (tries++ < 30) {
+        window.setTimeout(next, 100);
+      } else {
+        done(false, "no answer");
+      }
+    }());
+  }
+
   function inspect() {
     attempts += 1;
     var ready = document.documentElement.dataset.renderState === "ready";
@@ -1651,8 +1706,15 @@ void LinuxApp::StartSmokeProbe() {
               return;
             }
             codeWorks(function (codeOk, codeState) {
-              window.webkit.messageHandlers.leanmark.postMessage(
-                codeOk ? "smoke-ok" : "smoke-failed|Code: " + codeState);
+              if (!codeOk) {
+                window.webkit.messageHandlers.leanmark.postMessage(
+                  "smoke-failed|Code: " + codeState);
+                return;
+              }
+              copyCodeWorks(function (copyOk, copyState) {
+                window.webkit.messageHandlers.leanmark.postMessage(
+                  copyOk ? "smoke-ok" : "smoke-failed|Code copy: " + copyState);
+              });
             });
           });
         });
@@ -1811,7 +1873,10 @@ void LinuxApp::OnScriptMessage(
     }
     const std::string message(rawMessage);
     g_free(rawMessage);
-    if (message.size() <= 16384) {
+    // Only a code copy carries more than a short command.
+    const std::size_t limit =
+        message.rfind("copy-text|", 0) == 0 ? kCopyTextMaxBytes + 32 : 16384;
+    if (message.size() <= limit) {
         app->HandleMessage(message);
     }
 }

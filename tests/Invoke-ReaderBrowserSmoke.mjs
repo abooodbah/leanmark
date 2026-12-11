@@ -789,7 +789,10 @@ async function checkFootnotes(client, origin) {
     var target = document.getElementById(${JSON.stringify(selector)});
     var rect = target.getBoundingClientRect();
     var chrome = document.querySelector(".chrome").getBoundingClientRect().bottom;
-    return rect.top >= chrome - 1 && rect.bottom <= innerHeight + 1;
+    var placed = rect.top >= chrome - 1 && rect.bottom <= innerHeight + 1;
+    // The numbers go into the check's message when it fails.
+    return placed || JSON.stringify({ top: rect.top, bottom: rect.bottom,
+      toolbar: chrome, innerHeight: innerHeight, scrollY: scrollY });
   })()`);
   // A smooth scroll passes through the viewport before it stops, so the
   // place is read once the page has stopped moving.
@@ -830,7 +833,9 @@ async function checkFootnotes(client, origin) {
     return rect.top >= 0 && rect.bottom <= innerHeight;
   })()`, "the third note to come into view");
   await settled();
-  check(await placed("fn:3"), "following a reference at 200% shows its note below the toolbar");
+  const note = await placed("fn:3");
+  check(note === true, "following a reference at 200% shows its note below the toolbar " +
+    (note === true ? "" : note));
   check(JSON.stringify(await client.evaluate("window.__posted.filter(function (m) { " +
     "return m.indexOf('open-link') === 0; })")) === "[]",
   "footnote links stay in the page and ask the host for nothing");
@@ -841,7 +846,9 @@ async function checkFootnotes(client, origin) {
     return rect.top >= 0 && rect.bottom <= innerHeight;
   })()`, "the reference to come back into view");
   await settled();
-  check(await placed("fnref:3"), "the back link at 200% returns to the reference below the toolbar");
+  const back = await placed("fnref:3");
+  check(back === true, "the back link at 200% returns to the reference below the toolbar " +
+    (back === true ? "" : back));
   await deliver({ type: "zoom", percent: 100 });
 }
 
@@ -1000,6 +1007,177 @@ async function checkCodeColours(client, origin) {
       'return !code.querySelector("*") && code.textContent === "let a = 1;" && ' +
       '!window.__bad; })()'),
     "markup with " + name + " is refused and the block stays plain");
+  }
+}
+
+// The copy button on code blocks: shown on hover or keyboard focus, named for
+// screen readers, copies the exact code through the host, says "Copied" for a
+// moment, and follows the interface language.
+async function checkCodeCopy(client, origin) {
+  await client.send("Page.navigate", { url: origin + "/reader.html?lang=en" });
+  await waitFor(client, 'window.__posted && window.__posted.indexOf("ready") >= 0',
+    "the reader to load again for the code copy button");
+  const deliver = (data) => client.evaluate(
+    "window.__deliver(" + JSON.stringify(data) + "); true");
+  const posted = () => client.evaluate("window.__posted.slice()");
+  const clearPosted = () => client.evaluate("window.__posted.length = 0; true");
+  const show = (html) => deliver({
+    type: "document", tabId: 1, theme: "light", fileName: "code.md",
+    path: "/fixtures/code.md", documentBaseUrl: "", sourceBytes: html.length,
+    hasMermaid: false, html,
+  });
+  await deliver({ type: "host", copySource: true, copyText: true, tabs: true });
+  await show(CODE_HTML + '<h2>After</h2>\n<p>Inline <code>x</code>.</p>\n');
+  await waitFor(client, 'document.documentElement.dataset.codeState === "ready"',
+    "the code blocks for the copy button");
+
+  const layout = await client.evaluate(`(function () {
+    var blocks = Array.from(document.querySelectorAll("#article pre"));
+    return {
+      blocks: blocks.length,
+      wrapped: blocks.filter(function (pre) {
+        var wrapper = pre.parentElement;
+        return wrapper.classList.contains("code-block") &&
+          wrapper.querySelectorAll(":scope > button.copy-code").length === 1;
+      }).length,
+      buttons: document.querySelectorAll("#article .copy-code").length,
+      names: Array.from(document.querySelectorAll("#article .copy-code")).map(function (b) {
+        return b.getAttribute("aria-label") + "|" + b.type + "|" + b.textContent;
+      }),
+      resting: getComputedStyle(document.querySelector("#article .copy-code")).opacity,
+      // A browser without hover (touch, and Linux CI's headless Chrome)
+      // shows the button faintly at rest instead.
+      noHover: matchMedia("(hover: none)").matches,
+      text: document.getElementById("article").innerText
+    };
+  })()`);
+  check(layout.blocks === 6 && layout.wrapped === 6 && layout.buttons === 6 &&
+    layout.names.every((name) => name === "Copy code|button|"),
+  "every code block has one copy button named Copy code " + JSON.stringify(layout.names));
+  check(layout.resting === (layout.noHover ? "0.6" : "0") && !/Copy/.test(layout.text),
+    "the button is hidden at rest (faint without hover) and adds no text to the document " +
+    JSON.stringify({ resting: layout.resting, noHover: layout.noHover }));
+
+  // Hover and keyboard focus show it.
+  const point = await client.evaluate(`(function () {
+    var pre = document.querySelector("#article pre");
+    pre.scrollIntoView({ block: "center" });
+    var rect = pre.getBoundingClientRect();
+    return { x: rect.left + 40, y: rect.top + rect.height / 2 };
+  }())`);
+  await client.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+  await delay(400);
+  check(await client.evaluate(
+    'getComputedStyle(document.querySelector("#article .copy-code")).opacity') === "1",
+  "hovering a code block shows its copy button");
+  await client.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2 });
+  await client.evaluate('document.querySelector("#article h1").tabIndex = -1; ' +
+    'document.querySelector("#article h1").focus(); true');
+  let focused = "";
+  for (let step = 0; step < 6 && focused !== "copy-code"; step += 1) {
+    await press(client, "Tab");
+    focused = await client.evaluate("document.activeElement.className");
+  }
+  await delay(400);
+  check(focused === "copy-code" && await client.evaluate(
+    'getComputedStyle(document.activeElement).opacity') === "1",
+  "Tab reaches the copy button and shows it (" + focused + ")");
+
+  // Enter copies the exact code, without the colour markup or the final
+  // newline, through the host.
+  await clearPosted();
+  // A key press with its character, so the focused button is activated.
+  for (const type of ["keyDown", "keyUp"]) {
+    await client.send("Input.dispatchKeyEvent", {
+      type, key: "Enter", code: "Enter", text: type === "keyDown" ? "\r" : undefined,
+      windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13,
+    });
+  }
+  const copies = (await posted()).filter((message) => message.startsWith("copy-text|"));
+  check(JSON.stringify(copies) === JSON.stringify(["copy-text|1|function greet(name) {\n" +
+    '  // Say hello.\n  return "Hello, " + name + 42;\n}']),
+  "the button asks the host to copy the raw code " + JSON.stringify(copies));
+  await deliver({ type: "copied", requestId: 1, ok: true });
+  const copied = await client.evaluate(`(function () {
+    var button = document.querySelector("#article .copy-code");
+    return { mark: button.hasAttribute("data-copied"),
+      status: button.previousElementSibling.textContent,
+      opacity: getComputedStyle(button).opacity };
+  })()`);
+  await waitFor(client, 'document.getElementById("liveStatus").textContent === "Code copied."',
+    "the copy to be announced", 3);
+  check(copied.mark && copied.status === "Copied" && copied.opacity === "1",
+    "a copy shows Copied beside the button " + JSON.stringify(copied));
+  await delay(1700);
+  check(await client.evaluate('(function () { var b = document.querySelector("#article .copy-code"); ' +
+    'return !b.hasAttribute("data-copied") && b.previousElementSibling.textContent === ""; })()'),
+  "Copied goes away after a moment");
+
+  // Markup characters copy as themselves; a failed copy shows no Copied.
+  await clearPosted();
+  await client.evaluate('document.querySelectorAll("#article .copy-code")[5].click(); true');
+  check(JSON.stringify((await posted()).filter((m) => m.startsWith("copy-text|"))) ===
+    JSON.stringify(['copy-text|2|<script>alert("x")</script>\n<img src=x onerror=alert(1)>']),
+  "code that looks like HTML is copied as its text");
+  await deliver({ type: "copied", requestId: 2, ok: false });
+  check(await client.evaluate('!document.querySelectorAll("#article .copy-code")[5]' +
+    '.hasAttribute("data-copied")'), "a failed copy does not say Copied");
+
+  // A host without copy-text: the page writes the clipboard itself.
+  await deliver({ type: "host", copySource: true, tabs: true });
+  await clearPosted();
+  await client.evaluate(`window.__written = [];
+    navigator.clipboard.writeText = function (text) {
+      window.__written.push(text);
+      return Promise.resolve();
+    };
+    document.querySelectorAll("#article .copy-code")[1].click(); true`);
+  await waitFor(client, 'document.querySelectorAll("#article .copy-code")[1].hasAttribute("data-copied")',
+    "the page's own copy", 3);
+  check(JSON.stringify(await client.evaluate("window.__written")) ===
+    JSON.stringify(["def area(r):\n    return 3.14 * r * r"]) &&
+    !(await posted()).some((m) => m.startsWith("copy-text|")),
+  "without host copy the page copies the code itself");
+
+  // The page sends at most 2,000,000 characters, the hosts' limit; a longer
+  // block says the copy failed and asks the host for nothing.
+  const long = (length) => "<pre><code>" + "x".repeat(length) + "\n</code></pre>\n";
+  await deliver({ type: "host", copySource: true, copyText: true, tabs: true });
+  await show(long(2000000) + long(2000001));
+  await waitFor(client, 'document.querySelectorAll("#article .copy-code").length === 2',
+    "the two long blocks");
+  await clearPosted();
+  await client.evaluate('document.querySelectorAll("#article .copy-code")[0].click(); ' +
+    'document.querySelectorAll("#article .copy-code")[1].click(); true');
+  const longCopies = await client.evaluate('window.__posted.filter(function (m) { ' +
+    'return m.indexOf("copy-text|") === 0; }).map(function (m) { ' +
+    'return m.length - m.indexOf("|", 10) - 1; })');
+  check(JSON.stringify(longCopies) === "[2000000]" && await client.evaluate(
+    '!document.getElementById("statusToast").hidden && ' +
+    'document.getElementById("statusToast").textContent === ' +
+    '"LeanMark could not copy to the clipboard."'),
+  "a block of 2,000,000 characters goes to the host and a longer one says the copy failed " +
+    JSON.stringify(longCopies));
+  await show(CODE_HTML);
+  await waitFor(client, 'document.documentElement.dataset.codeState === "ready"',
+    "the code blocks again");
+
+  // The labels follow the interface language.
+  for (const [language, name, done] of [["zh-CN", "复制代码", "已复制"],
+    ["ja", "コードをコピー", "コピーしました"], ["en", "Copy code", "Copied"]]) {
+    await deliver({ type: "host", copySource: true, copyText: true, tabs: true,
+      language, systemLanguage: "en-US" });
+    await clearPosted();
+    await client.evaluate('document.querySelectorAll("#article .copy-code")[2].click(); true');
+    const id = Number(((await posted()).find((m) => m.startsWith("copy-text|")) || "").split("|")[1]);
+    await deliver({ type: "copied", requestId: id, ok: true });
+    const label = await client.evaluate(`(function () {
+      var button = document.querySelectorAll("#article .copy-code")[2];
+      return [button.getAttribute("aria-label"), button.title,
+        button.previousElementSibling.textContent];
+    })()`);
+    check(JSON.stringify(label) === JSON.stringify([name, name, done]),
+      "the copy button speaks " + language + " " + JSON.stringify(label));
   }
 }
 
@@ -3030,6 +3208,7 @@ async function run() {
     await checkCallouts(client, origin);
     await checkFootnotes(client, origin);
     await checkCodeColours(client, origin);
+    await checkCodeCopy(client, origin);
     await checkFileDrop(client, origin);
     await checkUpdateCheck(client, origin);
 

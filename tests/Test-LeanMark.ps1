@@ -255,6 +255,8 @@ function Test-StaticInvariants {
     Assert-Match $app 'TrySuspend' 'A minimized reader must suspend its renderer.'
     Assert-Match $app 'ExtractSection\(bytes, headingIndex\)' 'Section copy must come from the file through the shared parser.'
     Assert-Match $app 'SetClipboardData\(CF_UNICODETEXT' 'Section copy must write Unicode text to the clipboard.'
+    Assert-Match $app '\\"copyText\\":true' 'The host must offer code copy to the page.'
+    Assert-Match $app 'copy-text\|' 'The host must handle code copy requests.'
     Write-TestPass 'memory limits, minimized suspension, and source-accurate section copy'
 
     Assert-Match $installer '\$ProgId\s*=\s*''LeanMark\.Markdown''' 'Installer ProgID is missing or inconsistent.'

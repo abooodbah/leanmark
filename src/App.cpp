@@ -1737,7 +1737,8 @@ void LeanMarkApp::HandleWebMessage(
     if (message == L"ready") {
         readerReady_ = true;
         std::string host =
-            "{\"type\":\"host\",\"copySource\":true,\"tabs\":true,\"zoom\":";
+            "{\"type\":\"host\",\"copySource\":true,\"copyText\":true,"
+            "\"tabs\":true,\"zoom\":";
         host += std::to_string(std::lround(zoom_ * 100.0));
         host += ",\"width\":\"";
         host += leanmark::core::TextWidthName(width_);
@@ -1826,6 +1827,10 @@ void LeanMarkApp::HandleWebMessage(
     }
     if (StartsWithInsensitive(message, L"copy-source|")) {
         HandleCopySource(message.substr(12));
+        return;
+    }
+    if (StartsWithInsensitive(message, L"copy-text|")) {
+        HandleCopyText(std::wstring_view(message).substr(10));
         return;
     }
     if (StartsWithInsensitive(message, L"zoom|")) {
@@ -1981,6 +1986,30 @@ void LeanMarkApp::HandleCopySource(const std::wstring& arguments) {
         return;
     }
     if (!WriteClipboardText(window_, ToClipboardText(section.markdown))) {
+        SendCopyResult(request, false);
+        SendStatus(L"Windows could not open the clipboard. Try again in a moment.", "error");
+        return;
+    }
+    SendCopyResult(request, true);
+}
+
+// requestId|text, from a code block's copy button. The text is the page's
+// own, so the host only caps its length; the page sends no more than this.
+void LeanMarkApp::HandleCopyText(std::wstring_view arguments) {
+    constexpr std::size_t kCopyTextMaxLength = 2000000;
+    const std::size_t bar = arguments.find(L'|');
+    long long requestId = 0;
+    if (bar == std::wstring_view::npos ||
+        !ParseInteger(arguments.substr(0, bar), 0, UINT_MAX, requestId)) {
+        return;
+    }
+    const auto request = static_cast<unsigned long>(requestId);
+    const std::wstring_view text = arguments.substr(bar + 1);
+    if (text.size() > kCopyTextMaxLength) {
+        SendCopyResult(request, false);
+        return;
+    }
+    if (!WriteClipboardText(window_, ToClipboardText(leanmark::WideToUtf8(text)))) {
         SendCopyResult(request, false);
         SendStatus(L"Windows could not open the clipboard. Try again in a moment.", "error");
         return;

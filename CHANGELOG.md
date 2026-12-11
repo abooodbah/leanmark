@@ -23,6 +23,9 @@ versioning.
   only when a document has such a block, like KaTeX for math. A block over
   100,000 characters, or past 2,000,000 characters of code in one document,
   stays plain.
+- A copy button on every code block. It shows when you point at the block or
+  reach it with Tab, copies the code exactly as written, and says "Copied"
+  for a moment. It is translated into Chinese and Japanese.
 
 ## [0.11.0] - 2026-12-04
 

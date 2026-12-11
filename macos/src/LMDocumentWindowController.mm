@@ -241,6 +241,9 @@ BOOL IsExpectedAppURL(NSURL *URL) {
            [URL.host.lowercaseString isEqualToString:@"app"];
 }
 
+// A code block's copy: the page sends at most 2,000,000 UTF-16 units.
+constexpr NSUInteger kCopyTextMaxLength = 2000000;
+
 bool ParseInteger(NSString *text, long long minimum, long long maximum,
                   long long &value) {
     const char *utf8 = text.UTF8String;
@@ -502,6 +505,13 @@ NSString *StringFromUTF8(const std::string &value, NSString *fallback) {
     }
 
     NSString *command = (NSString *)message.body;
+    if ([command hasPrefix:@"copy-text|"]) {
+        // Only a code copy carries more than a short command.
+        if (command.length <= kCopyTextMaxLength + 32) {
+            [self copyText:[command substringFromIndex:@"copy-text|".length]];
+        }
+        return;
+    }
     if (command.length == 0 || command.length > 8192 || StringContainsNUL(command)) {
         return;
     }
@@ -514,6 +524,7 @@ NSString *StringFromUTF8(const std::string &value, NSString *fallback) {
         [self deliverPayload:@{
             @"type" : @"host",
             @"copySource" : @YES,
+            @"copyText" : @YES,
             @"tabs" : @NO,
             @"platform" : @"macos",
             @"zoom" : @(std::lround(SavedZoom() * 100.0)),
@@ -623,6 +634,23 @@ NSString *StringFromUTF8(const std::string &value, NSString *fallback) {
                           inFrame:nil
                    inContentWorld:WKContentWorld.pageWorld
                 completionHandler:nil];
+}
+
+// requestId|text, from a code block's copy button. The text is the page's
+// own; the message handler has capped its length.
+- (void)copyText:(NSString *)arguments {
+    const NSRange bar = [arguments rangeOfString:@"|"];
+    long long requestId = 0;
+    if (bar.location == NSNotFound ||
+        !ParseInteger([arguments substringToIndex:bar.location], 0, 4294967295LL,
+                      requestId)) {
+        return;
+    }
+    NSString *text = [arguments substringFromIndex:NSMaxRange(bar)];
+    NSPasteboard *pasteboard = NSPasteboard.generalPasteboard;
+    [pasteboard clearContents];
+    const BOOL stored = [pasteboard setString:text forType:NSPasteboardTypeString];
+    [self sendCopyResult:requestId ok:stored];
 }
 
 - (void)sendCopyResult:(long long)requestId ok:(BOOL)ok {
