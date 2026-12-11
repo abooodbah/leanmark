@@ -344,6 +344,8 @@ browser-free renderer, or a claim to the lowest possible RAM use.
 ## Reader features
 
 - CommonMark plus GFM tables, task lists, autolinks, and strikethrough.
+- GitHub callouts (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, and
+  `[!CAUTION]`) with their title, icon, and colour, by GitHub's rules.
 - Lazy, offline Mermaid rendering with strict mode and bounded diagram input.
 - Math between `$...$` (inline) and `$$...$$` (display), typeset offline with
   bundled KaTeX. KaTeX loads only when a document has math. A price such as

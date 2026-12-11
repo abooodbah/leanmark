@@ -318,6 +318,67 @@ const SHORT_STATUS_HTML = [
 
 // The softer dark themes from issue #6. The reader must apply exactly these
 // token values; they are the contract a later shared theme system reuses.
+const CALLOUTS_HTML = [
+  "<blockquote>",
+  "<p>[!NOTE]",
+  "Useful information.</p>",
+  "</blockquote>",
+  "<blockquote>",
+  "<p>[!tip]<br>",
+  "Lower case, trailing spaces.</p>",
+  "</blockquote>",
+  "<blockquote>",
+  "<p>[!IMPORTANT]</p>",
+  "<p>Second paragraph.</p>",
+  "</blockquote>",
+  "<blockquote>",
+  "<p>[!WARNING]</p>",
+  "<ul>",
+  "<li>a list</li>",
+  "</ul>",
+  "</blockquote>",
+  "<blockquote>",
+  "<p>[!Caution]",
+  "Mixed <strong>case</strong>.</p>",
+  "</blockquote>",
+  "<blockquote>",
+  "<p>[!NOTE] same line</p>",
+  "</blockquote>",
+  "<blockquote>",
+  "<p>[!NOTE]</p>",
+  "</blockquote>",
+  "<blockquote>",
+  "<p>[!INFO]",
+  "unknown</p>",
+  "</blockquote>",
+  "<ul>",
+  "<li><p>item</p>",
+  "<blockquote>",
+  "<p>[!TIP]",
+  "in a list</p>",
+  "</blockquote>",
+  "</li>",
+  "</ul>",
+  "<blockquote>",
+  "<blockquote>",
+  "<p>[!TIP]",
+  "nested</p>",
+  "</blockquote>",
+  "</blockquote>",
+  "<blockquote>",
+  "<p>Plain",
+  "[!NOTE]</p>",
+  "</blockquote>",
+  "<blockquote>",
+  "<p>[!NOTE]",
+  "escaped</p>",
+  "</blockquote>",
+  "<blockquote>",
+  "<p>[!NOTE]<strong>bold</strong>",
+  "on the marker line</p>",
+  "</blockquote>",
+].join("\n");
+
 const SOFT_THEME_TOKENS = {
   dim: {
     "--canvas": "#1e2023",
@@ -509,6 +570,111 @@ async function checkFileDrop(client, origin) {
   check(!textOver.prevented && !textDrop.prevented && textDrop.calls.length === 0,
     "a drag without files keeps the default handling and posts nothing " +
     JSON.stringify({ over: textOver, drop: textDrop }));
+}
+
+// GitHub callouts. CALLOUTS_HTML is MD4C's output for
+// tests/fixtures/callouts.md. GitHub's rules, checked against its own
+// renderer: the marker is the whole first line of a top-level quote, in any
+// case, and something has to follow it. Quotes inside lists or other quotes
+// stay quotes.
+async function checkCallouts(client, origin) {
+  await client.send("Page.navigate", { url: origin + "/reader.html?lang=en" });
+  await waitFor(client, 'window.__posted && window.__posted.indexOf("ready") >= 0',
+    "the reader to load again for the callouts");
+  const deliver = (data) => client.evaluate(
+    "window.__deliver(" + JSON.stringify(data) + "); true");
+  await deliver({ type: "host", copySource: true, tabs: true });
+  await deliver({
+    type: "document", tabId: 1, theme: "light", fileName: "callouts.md",
+    path: "/fixtures/callouts.md", documentBaseUrl: "", sourceBytes: 400,
+    hasMermaid: false, html: CALLOUTS_HTML,
+  });
+  await waitFor(client, 'document.documentElement.dataset.renderState === "ready"',
+    "the callout document");
+  const shape = await client.evaluate(`(function () {
+    var article = document.getElementById("article");
+    return {
+      callouts: Array.from(article.querySelectorAll(".markdown-alert")).map(function (box) {
+        var title = box.querySelector(":scope > .markdown-alert-title");
+        var icon = title && title.querySelector("svg");
+        return {
+          kind: box.className,
+          parent: box.parentElement === article,
+          title: title ? title.textContent : null,
+          iconHidden: !!icon && icon.getAttribute("aria-hidden") === "true" &&
+            !!icon.querySelector("path"),
+          body: Array.from(box.children).slice(1).map(function (child) {
+            return child.tagName + ":" + child.textContent.trim();
+          })
+        };
+      }),
+      quotes: Array.from(article.querySelectorAll("blockquote")).map(function (quote) {
+        return quote.textContent.replace(/\\s+/g, " ").trim();
+      })
+    };
+  })()`);
+  const expected = [
+    ["markdown-alert markdown-alert-note", "Note", ["P:Useful information."]],
+    ["markdown-alert markdown-alert-tip", "Tip", ["P:Lower case, trailing spaces."]],
+    ["markdown-alert markdown-alert-important", "Important", ["P:Second paragraph."]],
+    ["markdown-alert markdown-alert-warning", "Warning", ["UL:a list"]],
+    ["markdown-alert markdown-alert-caution", "Caution", ["P:Mixed case."]],
+    ["markdown-alert markdown-alert-note", "Note", ["P:escaped"]],
+  ];
+  check(shape.callouts.length === expected.length && expected.every((want, index) => {
+    const got = shape.callouts[index];
+    return got.kind === want[0] && got.title === want[1] && got.parent &&
+      got.iconHidden && JSON.stringify(got.body) === JSON.stringify(want[2]);
+  }), "the five callout types render with a title, an icon, and their body " +
+    JSON.stringify(shape.callouts));
+  check(JSON.stringify(shape.quotes) === JSON.stringify([
+    "[!NOTE] same line", "[!NOTE]", "[!INFO] unknown", "[!TIP] in a list",
+    "[!TIP] nested", "[!TIP] nested", "Plain [!NOTE]", "[!NOTE]bold on the marker line",
+  ]), "a marker with text after it, a bare marker, an unknown type, and quotes " +
+    "inside lists or quotes stay plain quotes " + JSON.stringify(shape.quotes));
+  check(await client.evaluate(
+    '!!document.querySelector("#article .markdown-alert strong")'),
+    "inline formatting in a callout body is kept");
+
+  // Each callout has its own colour, and its title passes WCAG AA against the
+  // page in every theme.
+  const READ_CALLOUTS = `(function () {
+    var canvas = getComputedStyle(document.documentElement)
+      .getPropertyValue("--canvas").trim();
+    return {
+      canvas: canvas,
+      boxes: Array.from(document.querySelectorAll("#article .markdown-alert"))
+        .slice(0, 5).map(function (box) {
+          var title = box.querySelector(".markdown-alert-title");
+          return {
+            rule: getComputedStyle(box).borderLeftColor,
+            ruleWidth: parseFloat(getComputedStyle(box).borderLeftWidth),
+            title: getComputedStyle(title).color,
+            icon: getComputedStyle(title.querySelector("svg")).fill
+          };
+        })
+    };
+  })()`;
+  for (const [theme, scheme] of [["light", "light"], ["dark", "light"],
+    ["dim", "light"], ["dusk", "light"], ["system", "light"], ["system", "dark"]]) {
+    await client.send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-color-scheme", value: scheme }],
+    });
+    await deliver({ type: "theme", value: theme });
+    const look = await client.evaluate(READ_CALLOUTS);
+    const label = theme + (theme === "system" ? " (" + scheme + ")" : "");
+    const colours = new Set(look.boxes.map((box) => parseColor(box.rule).join()));
+    check(colours.size === 5 && look.boxes.every((box) =>
+      box.ruleWidth >= 3 &&
+      parseColor(box.rule).join() === parseColor(box.title).join() &&
+      parseColor(box.icon).join() === parseColor(box.title).join()),
+    "the " + label + " theme gives each callout its own colour on the rule, " +
+      "title, and icon " + JSON.stringify(look));
+    const lowest = Math.min(...look.boxes.map((box) => contrast(box.title, look.canvas)));
+    check(lowest >= 4.5, "callout titles pass WCAG AA in the " + label +
+      " theme (" + lowest.toFixed(2) + ")");
+  }
+  await client.send("Emulation.setEmulatedMedia", { features: [] });
 }
 
 // The version line and the optional update check (docs/update-check.md).
@@ -2534,6 +2700,7 @@ async function run() {
     }
     await press(client, "Escape");
 
+    await checkCallouts(client, origin);
     await checkFileDrop(client, origin);
     await checkUpdateCheck(client, origin);
 

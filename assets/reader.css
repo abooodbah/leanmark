@@ -83,6 +83,11 @@
   --find-current: #ef9f27;
   --find-text: var(--neutral-950);
   --quote-rule: var(--neutral-300);
+  --callout-note: #0969da;
+  --callout-tip: #1a7f37;
+  --callout-important: #8250df;
+  --callout-warning: #9a6700;
+  --callout-caution: #d1242f;
 
   --space-1: 0.25rem;
   --space-2: 0.5rem;
@@ -131,6 +136,11 @@
     --selection: #23468c;
     --find: #735d1e;
     --find-current: #b45309;
+    --callout-note: #4493f8;
+    --callout-tip: #3fb950;
+    --callout-important: #ab7df8;
+    --callout-warning: #d29922;
+    --callout-caution: #f85149;
   }
 }
 
@@ -150,6 +160,11 @@
   --selection: #23468c;
   --find: #735d1e;
   --find-current: #b45309;
+  --callout-note: #4493f8;
+  --callout-tip: #3fb950;
+  --callout-important: #ab7df8;
+  --callout-warning: #d29922;
+  --callout-caution: #f85149;
 }
 
 /* Dim and Dusk are softer dark themes for long reading (issue #6). Body text
@@ -175,6 +190,11 @@
   --find-current: #7a5317;
   --find-text: #e8e4dc;
   --quote-rule: #4a4f56;
+  --callout-note: #4f93ea;
+  --callout-tip: #57ab5a;
+  --callout-important: #a383ea;
+  --callout-warning: #c69026;
+  --callout-caution: #ec6b61;
 }
 
 .theme-swatch[data-swatch="dusk"],
@@ -196,6 +216,11 @@
   --find-current: #82561c;
   --find-text: #f1e9db;
   --quote-rule: #574c3f;
+  --callout-note: #4f93ea;
+  --callout-tip: #57ab5a;
+  --callout-important: #a383ea;
+  --callout-warning: #c69026;
+  --callout-caution: #ec6b61;
 }
 
 :root[data-theme="light"] {
@@ -909,6 +934,55 @@ button {
 
 .article blockquote > :last-child {
   margin-bottom: 0;
+}
+
+/* GitHub callouts: a coloured rule and title, the body in the normal text
+   style rather than the larger quote style. */
+.article .markdown-alert {
+  margin-top: 0;
+  margin-bottom: var(--space-5);
+  padding: var(--space-2) 0 var(--space-2) var(--space-5);
+  border-left: 4px solid var(--callout-color);
+  color: inherit;
+}
+
+.article .markdown-alert > :last-child {
+  margin-bottom: 0;
+}
+
+.article .markdown-alert-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  color: var(--callout-color);
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.article .markdown-alert-title svg {
+  flex: none;
+  fill: currentColor;
+}
+
+.article .markdown-alert-note {
+  --callout-color: var(--callout-note);
+}
+
+.article .markdown-alert-tip {
+  --callout-color: var(--callout-tip);
+}
+
+.article .markdown-alert-important {
+  --callout-color: var(--callout-important);
+}
+
+.article .markdown-alert-warning {
+  --callout-color: var(--callout-warning);
+}
+
+.article .markdown-alert-caution {
+  --callout-color: var(--callout-caution);
 }
 
 .article code,
