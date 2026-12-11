@@ -8,6 +8,11 @@ Their licenses apply to those components only.
 Source: https://github.com/mity/md4c
 License: MIT
 
+LeanMark changes one function in `third_party/md4c/md4c.c`: a link label that
+starts with `^` is never a link reference definition, so footnote definitions
+(`[^1]: text`) reach the reader page. The change is marked "LeanMark" in the
+source.
+
 Copyright © 2016-2024 Martin Mitáš
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
