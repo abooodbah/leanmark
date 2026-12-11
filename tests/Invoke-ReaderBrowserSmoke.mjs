@@ -1128,6 +1128,29 @@ async function checkCodeCopy(client, origin) {
     !(await posted()).some((m) => m.startsWith("copy-text|")),
   "without host copy the page copies the code itself");
 
+  // The page sends at most 2,000,000 characters, the hosts' limit; a longer
+  // block says the copy failed and asks the host for nothing.
+  const long = (length) => "<pre><code>" + "x".repeat(length) + "\n</code></pre>\n";
+  await deliver({ type: "host", copySource: true, copyText: true, tabs: true });
+  await show(long(2000000) + long(2000001));
+  await waitFor(client, 'document.querySelectorAll("#article .copy-code").length === 2',
+    "the two long blocks");
+  await clearPosted();
+  await client.evaluate('document.querySelectorAll("#article .copy-code")[0].click(); ' +
+    'document.querySelectorAll("#article .copy-code")[1].click(); true');
+  const longCopies = await client.evaluate('window.__posted.filter(function (m) { ' +
+    'return m.indexOf("copy-text|") === 0; }).map(function (m) { ' +
+    'return m.length - m.indexOf("|", 10) - 1; })');
+  check(JSON.stringify(longCopies) === "[2000000]" && await client.evaluate(
+    '!document.getElementById("statusToast").hidden && ' +
+    'document.getElementById("statusToast").textContent === ' +
+    '"LeanMark could not copy to the clipboard."'),
+  "a block of 2,000,000 characters goes to the host and a longer one says the copy failed " +
+    JSON.stringify(longCopies));
+  await show(CODE_HTML);
+  await waitFor(client, 'document.documentElement.dataset.codeState === "ready"',
+    "the code blocks again");
+
   // The labels follow the interface language.
   for (const [language, name, done] of [["zh-CN", "复制代码", "已复制"],
     ["ja", "コードをコピー", "コピーしました"], ["en", "Copy code", "Copied"]]) {

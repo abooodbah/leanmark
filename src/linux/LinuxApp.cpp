@@ -1653,7 +1653,8 @@ void LinuxApp::StartSmokeProbe() {
     }());
   }
   // The first code block's copy button must get the host's answer: the host
-  // writes the clipboard and the page marks the button.
+  // writes the clipboard and the page marks the button. The block is made
+  // 100,000 characters long first, far past the limit for other messages.
   function copyCodeWorks(done) {
     var button = document.querySelector("#article .copy-code");
     if (!document.querySelector("#article pre")) {
@@ -1664,6 +1665,8 @@ void LinuxApp::StartSmokeProbe() {
       done(false, "no button");
       return;
     }
+    button.parentElement.querySelector("pre > code").textContent =
+      new Array(100001).join("x") + "\n";
     button.click();
     var tries = 0;
     (function next() {
