@@ -576,6 +576,9 @@
   var elements = {
     article: document.getElementById("article"),
     chrome: document.querySelector(".chrome"),
+    codeCopy: document.getElementById("codeCopy"),
+    codeCopyButton: document.querySelector("#codeCopy .copy-code"),
+    codeCopyStatus: document.querySelector("#codeCopy .copy-code-status"),
     copyButton: document.getElementById("copyButton"),
     fileName: document.getElementById("fileName"),
     languageGroup: document.getElementById("languageGroup"),
@@ -653,6 +656,9 @@
   // hosts refuse longer text, so the page does not send it.
   var hostCopiesText = false;
   var copyTextLimit = 2000000;
+  // The code block the one code copy button is on, the blocks under the
+  // pointer and with keyboard focus, and the timer for its "Copied".
+  var codeCopy = { pre: null, hover: null, focus: null, timer: 0 };
   var hostHasTabs = false;
   var tabs = [];
   var activeTabId = 0;
@@ -917,6 +923,7 @@
     }
     // Headings move with the layout, so the current section may change.
     scheduleReadingProgress();
+    keepCodeCopyPlaced();
   }
 
   function formatBytes(bytes) {
@@ -1154,14 +1161,6 @@
     if (expand && elements.article.contains(expand)) {
       event.preventDefault();
       openViewer(expand.parentElement);
-      return;
-    }
-    var codeCopy = event.target && event.target.closest
-      ? event.target.closest(".copy-code")
-      : null;
-    if (codeCopy && elements.article.contains(codeCopy)) {
-      event.preventDefault();
-      copyCode(codeCopy);
       return;
     }
     var copy = event.target && event.target.closest
@@ -1747,28 +1746,138 @@
     document.documentElement.dataset.codeState = "ready";
   }
 
-  // A copy button on every code block. It shows on hover or keyboard focus,
-  // copies the code's own text (never the colour markup), and says "Copied"
-  // for a moment. The host writes the clipboard, as for section copy; a host
-  // without copy-text leaves it to the page's own clipboard path.
+  // One copy button for every code block. It shows over the block under the
+  // pointer, or the block reached with Tab, copies that block's own text
+  // (never the colour markup), and says "Copied" for a moment. The host
+  // writes the clipboard, as for section copy; a host without copy-text
+  // leaves it to the page's own clipboard path. A block gets only a tab stop:
+  // an element on every block is what made long documents heavy.
   function prepareCodeBlocks() {
     elements.article.querySelectorAll("pre").forEach(function (pre) {
-      var code = pre.querySelector(":scope > code");
-      if (!code || pre.parentElement.classList.contains("code-block")) {
-        return;
+      if (pre.querySelector(":scope > code")) {
+        pre.tabIndex = 0;
       }
-      var wrapper = document.createElement("div");
-      wrapper.className = "code-block";
-      pre.replaceWith(wrapper);
-      var status = document.createElement("span");
-      status.className = "copy-code-status";
-      status.setAttribute("aria-hidden", "true");
-      var button = document.createElement("button");
-      button.type = "button";
-      button.className = "copy-code";
-      labelCodeButton(button);
-      wrapper.append(pre, status, button);
     });
+    // Let go of the last document's blocks, or they keep its page alive.
+    codeCopy.pre = codeCopy.hover = codeCopy.focus = null;
+    clearCodeCopied();
+    updateCodeCopy();
+    labelCodeButton(elements.codeCopyButton);
+  }
+
+  function codeBlockAt(node) {
+    var pre = node && node.closest ? node.closest("pre") : null;
+    return pre && pre.querySelector(":scope > code") ? pre : null;
+  }
+
+  // Focus from the keyboard shows the button; a click into the block to
+  // select text does not keep it once the pointer leaves. An engine without
+  // :focus-visible shows it for any focus.
+  function focusedByKeyboard(element) {
+    try {
+      return element.matches(":focus-visible");
+    } catch (_error) {
+      return true;
+    }
+  }
+
+  // The block the button serves: the one under the pointer, else the one with
+  // keyboard focus. While the button has keyboard focus it stays where it is.
+  function updateCodeCopy() {
+    var host = elements.codeCopy;
+    var button = elements.codeCopyButton;
+    var target = document.activeElement === button && focusedByKeyboard(button)
+      ? codeCopy.pre
+      : codeCopy.hover || codeCopy.focus;
+    if (!target) {
+      host.removeAttribute("data-shown");
+      host.setAttribute("aria-hidden", "true");
+      return;
+    }
+    if (target !== codeCopy.pre) {
+      clearCodeCopied();
+      codeCopy.pre = target;
+    }
+    placeCodeCopy();
+    host.setAttribute("data-shown", "");
+    host.removeAttribute("aria-hidden");
+  }
+
+  // The holder takes the block's border box. Both are measured on screen and
+  // the difference is turned back into the column's CSS pixels by the
+  // button's own on-screen size, which covers CSS zoom and the scale fallback.
+  function placeCodeCopy() {
+    var host = elements.codeCopy;
+    var button = elements.codeCopyButton;
+    host.style.top = "0px";
+    host.style.left = "0px";
+    var origin = host.getBoundingClientRect();
+    var block = codeCopy.pre.getBoundingClientRect();
+    var scale = button.getBoundingClientRect().width / button.offsetWidth;
+    host.style.top = (block.top - origin.top) / scale + "px";
+    host.style.left = (block.left - origin.left) / scale + "px";
+    host.style.width = block.width / scale + "px";
+  }
+
+  // Zoom, the window, the settings panel, or late images and diagrams can
+  // move the block under the button.
+  function keepCodeCopyPlaced() {
+    if (codeCopy.pre) {
+      placeCodeCopy();
+    }
+  }
+
+  function handleCodePointerOver(event) {
+    var pre = codeBlockAt(event.target);
+    if (pre !== codeCopy.hover) {
+      codeCopy.hover = pre;
+      updateCodeCopy();
+    }
+  }
+
+  // Moving within the block or onto the button keeps it; anywhere else
+  // hides it.
+  function handleCodePointerOut(event) {
+    var to = event.relatedTarget;
+    if (to && (elements.codeCopy.contains(to) || codeBlockAt(to) === codeCopy.hover)) {
+      return;
+    }
+    codeCopy.hover = null;
+    updateCodeCopy();
+  }
+
+  function handleCodeFocusIn(event) {
+    var pre = codeBlockAt(event.target);
+    codeCopy.focus = pre && focusedByKeyboard(pre) ? pre : null;
+    updateCodeCopy();
+  }
+
+  function handleCodeFocusOut(event) {
+    if (event.relatedTarget === elements.codeCopyButton) {
+      return;
+    }
+    codeCopy.focus = null;
+    updateCodeCopy();
+  }
+
+  // The button is not next to its block in the page, so Tab is steered: from
+  // the block to the button, and from the button on as if from the block.
+  function handleCodeTab(event) {
+    if (event.key !== "Tab" || event.altKey || event.ctrlKey || event.metaKey ||
+        !codeCopy.pre) {
+      return;
+    }
+    if (event.currentTarget === elements.codeCopyButton) {
+      if (event.shiftKey) {
+        event.preventDefault();
+      }
+      // Without preventDefault the browser's own Tab then moves on from
+      // the block.
+      codeCopy.pre.focus();
+    } else if (!event.shiftKey && codeCopy.focus === codeCopy.pre) {
+      event.preventDefault();
+      elements.codeCopyButton.focus();
+    }
   }
 
   function labelCodeButton(button) {
@@ -1776,28 +1885,32 @@
     button.setAttribute("aria-label", t("code.copy"));
   }
 
-  // The visible "Copied" sits beside the button, outside it, so the button
-  // keeps one accessible name and the status is read once by the live region.
-  function confirmCodeCopy(button) {
-    announce(t("code.copied"));
-    if (!button || !button.isConnected) {
-      return;
-    }
-    var status = button.previousElementSibling;
-    button.dataset.copied = "true";
-    status.textContent = t("copy.copied");
-    window.clearTimeout(button._leanmarkTimer);
-    button._leanmarkTimer = window.setTimeout(function () {
-      button.removeAttribute("data-copied");
-      status.textContent = "";
-    }, 1500);
+  function clearCodeCopied() {
+    window.clearTimeout(codeCopy.timer);
+    elements.codeCopyButton.removeAttribute("data-copied");
+    elements.codeCopyStatus.textContent = "";
   }
 
-  function copyCode(button) {
-    var code = button.parentElement.querySelector(":scope > pre > code");
-    if (!code) {
+  // The visible "Copied" sits beside the button, outside it, so the button
+  // keeps one accessible name and the status is read once by the live region.
+  // A copy that ends after the button moved to another block marks nothing.
+  function confirmCodeCopy(pre) {
+    announce(t("code.copied"));
+    if (pre !== codeCopy.pre) {
       return;
     }
+    clearCodeCopied();
+    elements.codeCopyButton.dataset.copied = "true";
+    elements.codeCopyStatus.textContent = t("copy.copied");
+    codeCopy.timer = window.setTimeout(clearCodeCopied, 1500);
+  }
+
+  function copyCode() {
+    var pre = codeCopy.pre;
+    if (!pre) {
+      return;
+    }
+    var code = pre.querySelector(":scope > code");
     // MD4C ends every block with a newline; the copy is the code without it,
     // as on GitHub.
     var text = (code.textContent || "").replace(/\n$/, "");
@@ -1807,12 +1920,12 @@
     }
     if (hostCopiesText) {
       nextCopyRequest += 1;
-      copyRequests.set(nextCopyRequest, { button: button, code: true });
+      copyRequests.set(nextCopyRequest, { pre: pre, code: true });
       post("copy-text|" + nextCopyRequest + "|" + text);
       return;
     }
     writeClipboardText(text).then(function () {
-      confirmCodeCopy(button);
+      confirmCodeCopy(pre);
     }, function () {
       showStatus(t("copy.failed"), "error");
     });
@@ -2758,7 +2871,7 @@
       copyRequests.delete(Number(data.requestId));
       if (request && data.ok === true) {
         if (request.code) {
-          confirmCodeCopy(request.button);
+          confirmCodeCopy(request.pre);
         } else {
           confirmCopy(request.button, request.index);
         }
@@ -3431,7 +3544,7 @@
         text: (button.parentElement.textContent || "").trim()
       }));
     });
-    article.querySelectorAll(".copy-code").forEach(labelCodeButton);
+    labelCodeButton(elements.codeCopyButton);
     article.querySelectorAll(".expand-figure").forEach(function (button) {
       var image = button.parentElement.classList.contains("figure-frame-image");
       button.title = t("figure.expand");
@@ -3535,8 +3648,20 @@
   // Images and diagrams that finish later change the document's height and
   // move the headings without a scroll event.
   if (window.ResizeObserver) {
-    new ResizeObserver(scheduleReadingProgress).observe(elements.article);
+    new ResizeObserver(function () {
+      scheduleReadingProgress();
+      keepCodeCopyPlaced();
+    }).observe(elements.article);
   }
+  elements.article.addEventListener("mouseover", handleCodePointerOver);
+  elements.article.addEventListener("mouseout", handleCodePointerOut);
+  elements.codeCopy.addEventListener("mouseout", handleCodePointerOut);
+  elements.article.addEventListener("focusin", handleCodeFocusIn);
+  elements.article.addEventListener("focusout", handleCodeFocusOut);
+  elements.codeCopyButton.addEventListener("focusout", handleCodeFocusOut);
+  elements.article.addEventListener("keydown", handleCodeTab);
+  elements.codeCopyButton.addEventListener("keydown", handleCodeTab);
+  elements.codeCopyButton.addEventListener("click", copyCode);
   window.addEventListener("resize", function () {
     updateLayout();
     scheduleReadingProgress();

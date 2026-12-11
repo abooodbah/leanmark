@@ -319,10 +319,13 @@ document.getElementById("fileName").textContent === "other.md" &&
         # The code block's copy button gives the code alone, through the host,
         # with CRLF endings and no final line break.
         Invoke-WithClipboard { Set-Clipboard -Value $sentinel }
-        [void](Invoke-CdpExpression -WebSocketUrl $socket -Expression 'document.querySelector("#article .copy-code").click(); true')
+        # One button serves every block: the pointer over the block brings it there.
+        $codeCopyCount = Invoke-CdpExpression -WebSocketUrl $socket -Expression '(function () { var pre = document.querySelector("#article pre"); pre.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); var buttons = document.querySelectorAll(".copy-code"); var rect = buttons[0].getBoundingClientRect(); var block = pre.getBoundingClientRect(); return buttons.length === 1 && !document.querySelector("#article .copy-code, #article .code-block") && Math.abs(block.right - rect.right - 8) <= 1 && Math.abs(rect.top - block.top - 8) <= 1; })()'
+        Assert-True ($codeCopyCount -eq $true) 'One copy button for the page must show in the hovered block''s top right corner, with nothing added to the block.'
+        [void](Invoke-CdpExpression -WebSocketUrl $socket -Expression 'document.querySelector(".copy-code").click(); true')
         $codeCopy = Wait-ClipboardChange -From $sentinel
         Assert-Equal $codeCopy ('# not a heading' + "`r`n" + 'echo "a|b" <x>') 'The code copy button must copy the exact code with CRLF endings.'
-        Wait-DomCondition -WebSocketUrl $socket -Description 'Copied beside the code copy button' -Expression 'document.querySelector("#article .copy-code").hasAttribute("data-copied") && document.querySelector("#article .copy-code-status").textContent === "Copied"'
+        Wait-DomCondition -WebSocketUrl $socket -Description 'Copied beside the code copy button' -Expression 'document.querySelector(".copy-code").hasAttribute("data-copied") && document.querySelector(".copy-code-status").textContent === "Copied"'
         Write-TestPass 'real WebView DOM: the code copy button copies the exact code'
 
         # Selecting a tab re-reads that file into the same page.
