@@ -913,9 +913,12 @@ button {
 }
 
 /* The code copy button draws the same two sheets as the section button, in
-   the code block's top corner. "Copied" sits beside it in its own span. */
-.code-block {
-  position: relative;
+   the code block's top corner. "Copied" sits beside it in its own span. One
+   button serves every block: it lives in the zoomed column, outside the
+   article, and the page sets its holder to the border box of the block under
+   the pointer or with keyboard focus. */
+.copy-code-host {
+  position: absolute;
 }
 
 .copy-code {
@@ -931,6 +934,7 @@ button {
   color: var(--text-secondary);
   cursor: pointer;
   opacity: 0;
+  pointer-events: none;
   user-select: none;
   transition: opacity var(--duration-short) var(--ease-standard);
 }
@@ -956,10 +960,14 @@ button {
   background: inherit;
 }
 
-.code-block:hover > .copy-code,
+.copy-code-host[data-shown] > .copy-code,
 .copy-code:focus-visible,
 .copy-code[data-copied] {
   opacity: 1;
+}
+
+.copy-code-host[data-shown] > .copy-code {
+  pointer-events: auto;
 }
 
 .copy-code:hover {
@@ -999,8 +1007,7 @@ button {
 }
 
 @media (hover: none) {
-  .copy-section,
-  .copy-code {
+  .copy-section {
     opacity: 0.6;
   }
 
@@ -1935,8 +1942,7 @@ button {
 @media print {
   .chrome,
   .copy-section,
-  .copy-code,
-  .copy-code-status,
+  .copy-code-host,
   .expand-figure,
   .figure-viewer,
   .zoom-indicator,
