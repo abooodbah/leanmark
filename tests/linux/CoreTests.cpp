@@ -346,6 +346,18 @@ void TestFrontMatter() {
     const auto mapping = core::RenderMarkdownUtf8("---\nfirst\n---\n");
     Expect(Contains(mapping.html, "language-yaml"),
            "a line that is not key: value shows as YAML code");
+    const auto comment = core::RenderMarkdownUtf8(
+        "---\n# about\nurl: https://example.com/a#b # home\n---\n");
+    Expect(Contains(comment.html, "<td>https://example.com/a#b</td>"),
+           "a comment line and a trailing comment are left out, a # inside a "
+           "value is kept");
+    for (const char* yaml : {"---\nempty:\n---\n", "---\n- a: b\n---\n",
+                             "---\n\"a b\": c\n---\n", "---\nk: &x v\n---\n",
+                             "---\nk: \"open\n---\n"}) {
+        Expect(Contains(core::RenderMarkdownUtf8(yaml).html, "language-yaml"),
+               "an empty value, a list, a quoted key, an anchor, or an unclosed "
+               "quote shows as YAML code");
+    }
 }
 
 // md4c has no footnotes. The page draws them (reader.js); the parser only has

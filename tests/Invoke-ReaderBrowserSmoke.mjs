@@ -389,9 +389,9 @@ const FOOTNOTES_HTML = [
   "<p>A quote with a note[^q].</p>",
   "</blockquote>",
   "<p>[^1]: First note with <strong>bold</strong>.",
-  "[^note]: <a href=\"https://example.com\">https://example.com</a>",
+  "[^NOTE]: <a href=\"https://example.com\">https://example.com</a>",
   "[^unused]: Never referenced.</p>",
-  "<p>[^q]: Source</p>",
+  "<p>[^q]: Source <strong>x</strong>[^y]: not a definition</p>",
 ].join("\n");
 
 const SOFT_THEME_TOKENS = {
@@ -753,7 +753,8 @@ async function checkFootnotes(client, origin) {
     ["fn:1", "First note with bold. ↩ ↩2",
       [["#fnref:1", "Back to reference 1"], ["#fnref:1:2", "Back to reference 1-2"]]],
     ["fn:2", "https://example.com ↩", [["#fnref:2", "Back to reference 2"]]],
-    ["fn:3", "Source ↩", [["#fnref:3", "Back to reference 3"]]],
+    // A "[^y]:" after other text on the line does not start a definition.
+    ["fn:3", "Source x[^y]: not a definition ↩", [["#fnref:3", "Back to reference 3"]]],
   ]) && notes.notes[0].bold && notes.notes[1].link,
   "the notes are listed at the end with links back to each reference " +
     JSON.stringify(notes.notes));
@@ -769,20 +770,30 @@ async function checkFootnotes(client, origin) {
     var chrome = document.querySelector(".chrome").getBoundingClientRect().bottom;
     return rect.top >= chrome - 1 && rect.bottom <= innerHeight + 1;
   })()`);
+  // Space before, between and after, so neither target sits at an end of the
+  // page where the browser could not scroll it under the toolbar.
   await client.evaluate(`(function () {
-    var spacer = document.createElement("div");
-    spacer.style.height = "3000px";
     var article = document.getElementById("article");
-    article.insertBefore(spacer, article.querySelector("section.footnotes"));
+    var spacer = function () {
+      var block = document.createElement("div");
+      block.style.height = "3000px";
+      return block;
+    };
+    article.insertBefore(spacer(), article.firstChild);
+    article.insertBefore(spacer(), article.querySelector("section.footnotes"));
+    article.appendChild(spacer());
     return true;
   })()`);
+  // At 200% the document is zoomed but the toolbar is not, which is where an
+  // offset that ignores the zoom would hide the target.
+  await deliver({ type: "zoom", percent: 200 });
   await clickSelector(client, 'a[id="fnref:3"]');
   await waitFor(client, `(function () {
     var target = document.getElementById("fn:3");
     var rect = target.getBoundingClientRect();
     return rect.top >= 0 && rect.bottom <= innerHeight;
   })()`, "the third note to come into view");
-  check(await placed("fn:3"), "following a reference shows its note below the toolbar");
+  check(await placed("fn:3"), "following a reference at 200% shows its note below the toolbar");
   check(JSON.stringify(await client.evaluate("window.__posted.filter(function (m) { " +
     "return m.indexOf('open-link') === 0; })")) === "[]",
   "footnote links stay in the page and ask the host for nothing");
@@ -791,7 +802,8 @@ async function checkFootnotes(client, origin) {
     var rect = document.getElementById("fnref:3").getBoundingClientRect();
     return rect.top >= 0 && rect.bottom <= innerHeight;
   })()`, "the reference to come back into view");
-  check(await placed("fnref:3"), "the back link returns to the reference below the toolbar");
+  check(await placed("fnref:3"), "the back link at 200% returns to the reference below the toolbar");
+  await deliver({ type: "zoom", percent: 100 });
 }
 
 // The version line and the optional update check (docs/update-check.md).

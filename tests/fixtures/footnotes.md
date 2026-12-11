@@ -6,7 +6,7 @@ A missing one[^zz] stays text, and so does `[^1]` in code.
 > A quote with a note[^q].
 
 [^1]: First note with **bold**.
-[^note]: https://example.com
+[^NOTE]: https://example.com
 [^unused]: Never referenced.
 
-[^q]: Source
+[^q]: Source **x**[^y]: not a definition
