@@ -3,6 +3,16 @@
 All notable LeanMark changes are recorded here. The project follows semantic
 versioning.
 
+## [Unreleased]
+
+### Added
+
+- GitHub callouts. A quote that starts with `[!NOTE]`, `[!TIP]`,
+  `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` on a line of its own shows as
+  GitHub shows it: a title with an icon and a coloured rule, in every theme.
+  GitHub's rules decide what counts: the marker in any case, at the top level
+  of the document, with text after it. Anything else stays a quote.
+
 ## [0.11.0] - 2026-12-04
 
 ### Added
