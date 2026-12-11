@@ -509,9 +509,10 @@ bool IsSupportedMarkdownPath(const std::filesystem::path& path) {
            extension == ".mdown" || extension == ".mkd";
 }
 
-const std::vector<std::string_view>& MathAssetPaths() {
+const std::vector<std::string_view>& LazyAssetPaths() {
     // KaTeX 0.19.1: its script, its stylesheet, and the woff2 fonts the
-    // stylesheet lists first. scripts/stage-runtime-assets.mjs copies them.
+    // stylesheet lists first; then highlight.js 11.12.0 with its common
+    // languages. scripts/stage-runtime-assets.mjs copies them.
     static const std::vector<std::string_view> paths = {
         "vendor/katex/katex.min.js",
         "vendor/katex/katex.min.css",
@@ -535,12 +536,13 @@ const std::vector<std::string_view>& MathAssetPaths() {
         "vendor/katex/fonts/KaTeX_Size3-Regular.woff2",
         "vendor/katex/fonts/KaTeX_Size4-Regular.woff2",
         "vendor/katex/fonts/KaTeX_Typewriter-Regular.woff2",
+        "vendor/highlight/highlight.min.js",
     };
     return paths;
 }
 
-const char* MathAssetContentType(std::string_view relativePath) {
-    const auto& paths = MathAssetPaths();
+const char* LazyAssetContentType(std::string_view relativePath) {
+    const auto& paths = LazyAssetPaths();
     if (std::find(paths.begin(), paths.end(), relativePath) == paths.end()) {
         return nullptr;
     }

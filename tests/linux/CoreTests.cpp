@@ -95,22 +95,32 @@ void TestRenderer() {
     Expect(equations == 2, "only the two marked formulas should become equations");
 
     Expect(
-        leanmark::core::MathAssetPaths().size() == 22,
-        "KaTeX ships its script, its stylesheet and 20 woff2 fonts");
+        leanmark::core::LazyAssetPaths().size() == 23,
+        "the lazy assets are KaTeX's script, stylesheet and 20 woff2 fonts, "
+        "and highlight.js");
     Expect(
-        std::string(leanmark::core::MathAssetContentType(
+        leanmark::core::LazyAssetContentType(
+            "vendor/highlight/highlight.min.js") != nullptr &&
+            std::string(leanmark::core::LazyAssetContentType(
+                "vendor/highlight/highlight.min.js")) ==
+                "application/javascript" &&
+            leanmark::core::LazyAssetContentType(
+                "vendor/highlight/highlight.js") == nullptr,
+        "only the listed highlight.js file should be served");
+    Expect(
+        std::string(leanmark::core::LazyAssetContentType(
             "vendor/katex/katex.min.js")) == "application/javascript" &&
-            std::string(leanmark::core::MathAssetContentType(
+            std::string(leanmark::core::LazyAssetContentType(
                 "vendor/katex/katex.min.css")) == "text/css" &&
-            std::string(leanmark::core::MathAssetContentType(
+            std::string(leanmark::core::LazyAssetContentType(
                 "vendor/katex/fonts/KaTeX_Main-Regular.woff2")) == "font/woff2",
         "KaTeX files should be served with their content types");
     Expect(
-        leanmark::core::MathAssetContentType("vendor/katex/../reader.js") ==
+        leanmark::core::LazyAssetContentType("vendor/katex/../reader.js") ==
                 nullptr &&
-            leanmark::core::MathAssetContentType("vendor/katex/katex.js") ==
+            leanmark::core::LazyAssetContentType("vendor/katex/katex.js") ==
                 nullptr &&
-            leanmark::core::MathAssetContentType(
+            leanmark::core::LazyAssetContentType(
                 "vendor/katex/fonts/KaTeX_Main-Regular.ttf") == nullptr,
         "only the listed KaTeX files should be served");
 

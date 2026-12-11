@@ -157,6 +157,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
           "LEANMARK_ASSETS_DIR=${LEANMARK_RUNTIME_ASSETS};WEBKIT_DISABLE_COMPOSITING_MODE=1"
         TIMEOUT 45)
 
+      # Code colours: the smoke probe checks that highlight.js loads through the
+      # app scheme and colours the tagged blocks.
+      add_test(
+        NAME leanmark-linux-host-code
+        COMMAND "${LEANMARK_XVFB_RUN_EXECUTABLE}" -a
+                "$<TARGET_FILE:leanmark>" --smoke-test
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/code.md")
+      set_tests_properties(leanmark-linux-host-code PROPERTIES
+        ENVIRONMENT
+          "LEANMARK_ASSETS_DIR=${LEANMARK_RUNTIME_ASSETS};WEBKIT_DISABLE_COMPOSITING_MODE=1"
+        TIMEOUT 30)
+
       # Math: the smoke probe checks that KaTeX loads through the app scheme
       # and typesets every formula.
       add_test(

@@ -394,6 +394,27 @@ const FOOTNOTES_HTML = [
   "<p>[^q]: Source <strong>x</strong>[^y]: not a definition</p>",
 ].join("\n");
 
+const CODE_HTML = [
+  "<h1>Code</h1>",
+  "<pre><code class=\"language-js\">function greet(name) {",
+  "  // Say hello.",
+  "  return &quot;Hello, &quot; + name + 42;",
+  "}",
+  "</code></pre>",
+  "<pre><code class=\"language-python\">def area(r):",
+  "    return 3.14 * r * r",
+  "</code></pre>",
+  "<pre><code class=\"language-sh\">echo &quot;$HOME&quot; | grep -c x",
+  "</code></pre>",
+  "<pre><code class=\"language-nosuchlanguage\">just text",
+  "</code></pre>",
+  "<pre><code>untagged",
+  "</code></pre>",
+  "<pre><code class=\"language-html\">&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;",
+  "&lt;img src=x onerror=alert(1)&gt;",
+  "</code></pre>",
+].join("\n");
+
 const SOFT_THEME_TOKENS = {
   dim: {
     "--canvas": "#1e2023",
@@ -770,6 +791,19 @@ async function checkFootnotes(client, origin) {
     var chrome = document.querySelector(".chrome").getBoundingClientRect().bottom;
     return rect.top >= chrome - 1 && rect.bottom <= innerHeight + 1;
   })()`);
+  // A smooth scroll passes through the viewport before it stops, so the
+  // place is read once the page has stopped moving.
+  const settled = async () => {
+    let last = -1;
+    for (let tries = 0; tries < 40; tries += 1) {
+      const now = await client.evaluate("scrollY");
+      if (now === last) {
+        return;
+      }
+      last = now;
+      await delay(150);
+    }
+  };
   // Space before, between and after, so neither target sits at an end of the
   // page where the browser could not scroll it under the toolbar.
   await client.evaluate(`(function () {
@@ -795,6 +829,7 @@ async function checkFootnotes(client, origin) {
     var rect = target.getBoundingClientRect();
     return rect.top >= 0 && rect.bottom <= innerHeight;
   })()`, "the third note to come into view");
+  await settled();
   check(await placed("fn:3"), "following a reference at 200% shows its note below the toolbar");
   check(JSON.stringify(await client.evaluate("window.__posted.filter(function (m) { " +
     "return m.indexOf('open-link') === 0; })")) === "[]",
@@ -805,8 +840,167 @@ async function checkFootnotes(client, origin) {
     var rect = document.getElementById("fnref:3").getBoundingClientRect();
     return rect.top >= 0 && rect.bottom <= innerHeight;
   })()`, "the reference to come back into view");
+  await settled();
   check(await placed("fnref:3"), "the back link at 200% returns to the reference below the toolbar");
   await deliver({ type: "zoom", percent: 100 });
+}
+
+// Syntax colours. highlight.js loads only for a document with a fenced code
+// block that names a language, like KaTeX, and colours only languages it
+// knows. CODE_HTML is MD4C's output for tests/fixtures/code.md.
+async function checkCodeColours(client, origin) {
+  await client.send("Page.navigate", { url: origin + "/reader.html?lang=en" });
+  await waitFor(client, 'window.__posted && window.__posted.indexOf("ready") >= 0',
+    "the reader to load again for the code colours");
+  const deliver = (data) => client.evaluate(
+    "window.__deliver(" + JSON.stringify(data) + "); true");
+  const show = (html, name) => deliver({
+    type: "document", tabId: 1, theme: "light", fileName: name,
+    path: "/fixtures/" + name, documentBaseUrl: "", sourceBytes: html.length,
+    hasMermaid: false, html,
+  });
+  await deliver({ type: "host", copySource: true, tabs: true });
+  await show('<h1>Plain</h1>\n<p>Inline <code>const x</code>.</p>\n' +
+    '<pre><code>const untagged = 1;\n</code></pre>\n' +
+    '<pre><code class="language-text">plain text\n</code></pre>\n', "plain.md");
+  await waitFor(client, 'document.documentElement.dataset.renderState === "ready"',
+    "the document without tagged code");
+  await delay(300);
+  check(await client.evaluate(
+    '!window.hljs && !document.querySelector(\'script[src*="highlight"]\') && ' +
+    '!document.documentElement.dataset.codeState'),
+  "a document with only untagged or text blocks does not load highlight.js");
+
+  // highlight.js reports an unknown language on the console; the page asks
+  // it only about languages it knows.
+  await client.evaluate(`window.__consoleErrors = [];
+    console.error = function () {
+      window.__consoleErrors.push(Array.from(arguments).join(" "));
+    }; true`);
+
+  await show(CODE_HTML, "code.md");
+  await waitFor(client, 'document.documentElement.dataset.codeState === "ready"',
+    "the code blocks to be coloured");
+  const blocks = await client.evaluate(`(function () {
+    return Array.from(document.querySelectorAll("#article pre > code")).map(function (code) {
+      return {
+        language: (/language-(\\S+)/.exec(code.className) || [])[1] || "",
+        text: code.textContent,
+        kinds: Array.from(new Set(Array.from(code.querySelectorAll("span"))
+          .map(function (span) { return span.className; }))).sort(),
+        elements: Array.from(code.querySelectorAll("*")).map(function (node) {
+          return node.tagName;
+        }).filter(function (tag) { return tag !== "SPAN"; })
+      };
+    });
+  })()`);
+  const byLanguage = Object.fromEntries(blocks.map((block) => [block.language, block]));
+  check(blocks.length === 6 && byLanguage.js.kinds.includes("hljs-keyword") &&
+    byLanguage.js.kinds.includes("hljs-string") &&
+    byLanguage.js.kinds.includes("hljs-comment") &&
+    byLanguage.python.kinds.includes("hljs-keyword") &&
+    byLanguage.sh.kinds.length > 0,
+  "tagged blocks in known languages and aliases are coloured " + JSON.stringify(blocks));
+  check(byLanguage.nosuchlanguage.kinds.length === 0 && byLanguage[""].kinds.length === 0 &&
+    JSON.stringify(await client.evaluate("window.__consoleErrors")) === "[]",
+  "an unknown language and an untagged block stay plain, with nothing on the console " +
+    JSON.stringify(blocks));
+  check(blocks.every((block) => block.elements.length === 0) &&
+    byLanguage.html.text === '<script>alert("x")</script>\n<img src=x onerror=alert(1)>\n' &&
+    await client.evaluate('!document.querySelector("#article script, #article img")'),
+  "code that looks like HTML stays text " + JSON.stringify(byLanguage.html));
+  check(byLanguage.js.text === 'function greet(name) {\n  // Say hello.\n' +
+    '  return "Hello, " + name + 42;\n}\n',
+  "colouring keeps the exact code text " + JSON.stringify(byLanguage.js.text));
+
+  // Colours: every token class has a theme colour that passes WCAG AA on the
+  // code background, and the main kinds differ, in every theme.
+  const TOKENS = ["hljs-keyword", "hljs-title function_", "hljs-number",
+    "hljs-string", "hljs-built_in", "hljs-comment", "hljs-name", "hljs-addition",
+    "hljs-deletion", "hljs-attr", "hljs-meta", "hljs-regexp", "hljs-symbol",
+    "hljs-section", "hljs-selector-tag", "hljs-type", "hljs-variable language_"];
+  const READ_TOKENS = `(function () {
+    var code = document.querySelector("#article pre > code");
+    var canvas = getComputedStyle(code.parentElement).backgroundColor;
+    var colours = ${JSON.stringify(TOKENS)}.map(function (kind) {
+      var probe = document.createElement("span");
+      probe.className = kind;
+      probe.textContent = "x";
+      code.appendChild(probe);
+      var colour = getComputedStyle(probe).color;
+      probe.remove();
+      return colour;
+    });
+    return { canvas: canvas, text: getComputedStyle(code).color, colours: colours };
+  })()`;
+  for (const [theme, scheme] of [["light", "light"], ["dark", "light"],
+    ["dim", "light"], ["dusk", "light"], ["system", "light"], ["system", "dark"]]) {
+    await client.send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-color-scheme", value: scheme }],
+    });
+    await deliver({ type: "theme", value: theme });
+    const look = await client.evaluate(READ_TOKENS);
+    const label = theme + (theme === "system" ? " (" + scheme + ")" : "");
+    const ratios = look.colours.map((colour) => contrast(colour, look.canvas));
+    const lowest = Math.min(...ratios);
+    check(lowest >= 4.5, "every syntax colour passes WCAG AA on the code background in the " +
+      label + " theme (" + lowest.toFixed(2) + " for " +
+      TOKENS[ratios.indexOf(lowest)] + ")");
+    const main = [0, 1, 2, 3, 4, 5, 6].map((index) => parseColor(look.colours[index]).join());
+    check(new Set(main).size === 7 && !main.includes(parseColor(look.text).join()),
+      "keywords, names, numbers, strings, built-ins, comments, and tags each have " +
+      "their own colour in the " + label + " theme " + JSON.stringify(look));
+  }
+  await client.send("Emulation.setEmulatedMedia", { features: [] });
+  await deliver({ type: "theme", value: "light" });
+
+  // Size limits: a block of 100,000 characters is coloured and one more
+  // character is not; colouring stops after 2,000,000 characters in all.
+  const line = "let value = 1;\n";
+  const sized = (length) => line.repeat(Math.floor(length / line.length)) +
+    "x".repeat(length % line.length);
+  const block = (text) => '<pre><code class="language-js">' + text + "</code></pre>\n";
+  await show(block(sized(100000)) + block(sized(100001)), "large.md");
+  await waitFor(client, 'document.documentElement.dataset.codeState === "ready"',
+    "the large blocks");
+  check(JSON.stringify(await client.evaluate(
+    'Array.from(document.querySelectorAll("#article pre > code")).map(function (c) { ' +
+    'return [c.textContent.length, !!c.querySelector("span")]; })')) ===
+    JSON.stringify([[100000, true], [100001, false]]),
+  "a block of 100,000 characters is coloured and a longer one is not");
+  await show(block(sized(100000)).repeat(20) + block("let after = 1;"), "many.md");
+  await waitFor(client, 'document.documentElement.dataset.codeState === "ready" && ' +
+    'document.querySelectorAll("#article pre > code").length === 21',
+  "the many blocks");
+  check(JSON.stringify(await client.evaluate(
+    'Array.from(document.querySelectorAll("#article pre > code")).map(function (c) { ' +
+    'return !!c.querySelector("span"); })')) ===
+    JSON.stringify(Array(20).fill(true).concat([false])),
+  "colouring stops after 2,000,000 characters of code in one document");
+
+  // The page takes highlight.js's markup only when it is nothing but <span
+  // class> around the same text. A highlighter that returns anything else
+  // leaves the block plain.
+  for (const [name, markup] of [
+    ["an element other than span", '<img src="x" onerror="window.__bad = 1">let a = 1;'],
+    ["a link with a highlight.js class", '<a class="hljs-keyword">let</a> a = 1;'],
+    ["an attribute other than class", '<span class="hljs-keyword" onclick="x()">let</span> a = 1;'],
+    ["a class that is not highlight.js's", '<span class="copy-section">let</span> a = 1;'],
+    ["different text", '<span class="hljs-keyword">var</span> a = 1;'],
+  ]) {
+    await client.evaluate(`window.hljs = {
+      getLanguage: function () { return {}; },
+      highlight: function () { return { value: ${JSON.stringify(markup)} }; }
+    }; true`);
+    await show(block("let a = 1;"), "fake.md");
+    await waitFor(client, 'document.documentElement.dataset.codeState === "ready"',
+      "the block with " + name);
+    check(await client.evaluate(
+      '(function () { var code = document.querySelector("#article pre > code"); ' +
+      'return !code.querySelector("*") && code.textContent === "let a = 1;" && ' +
+      '!window.__bad; })()'),
+    "markup with " + name + " is refused and the block stays plain");
+  }
 }
 
 // The version line and the optional update check (docs/update-check.md).
@@ -1055,6 +1249,7 @@ async function run() {
   await fs.access(join(assets, "reader.html"));
   await fs.access(join(assets, "vendor", "mermaid.min.js"));
   await fs.access(join(assets, "vendor", "katex", "katex.min.js"));
+  await fs.access(join(assets, "vendor", "highlight", "highlight.min.js"));
   const captureDirectory = argument("--capture-dir");
 
   const { server, origin } = await startAssetServer(assets);
@@ -2834,6 +3029,7 @@ async function run() {
 
     await checkCallouts(client, origin);
     await checkFootnotes(client, origin);
+    await checkCodeColours(client, origin);
     await checkFileDrop(client, origin);
     await checkUpdateCheck(client, origin);
 

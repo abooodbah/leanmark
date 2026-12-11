@@ -33,6 +33,11 @@ const files = [
   ["node_modules/mermaid/dist/mermaid.min.js", "vendor/mermaid.min.js"],
   ["node_modules/katex/dist/katex.min.js", "vendor/katex/katex.min.js"],
   ["node_modules/katex/dist/katex.min.css", "vendor/katex/katex.min.css"],
+  // highlight.js with its common languages, for code colours.
+  [
+    "node_modules/@highlightjs/cdn-assets/highlight.min.js",
+    "vendor/highlight/highlight.min.js"
+  ],
   // WebView2 always takes the woff2 entry first in katex.min.css, so the
   // woff and ttf copies are left out.
   ...(await readdir(path.join(repositoryRoot, "node_modules/katex/dist/fonts")))
