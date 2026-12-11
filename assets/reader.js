@@ -1346,6 +1346,174 @@
     });
   }
 
+  // Footnotes, as GitHub shows them. MD4C has no footnotes and leaves both
+  // halves as text (third_party/md4c keeps "[^label]:" lines out of link
+  // definitions for this). A paragraph whose lines start "[^label]:" holds
+  // definitions; "[^label]" elsewhere is a reference when that label is
+  // defined. Notes are numbered in the order they are first referenced, and
+  // a definition nothing refers to is left out, as on GitHub. Only nodes
+  // move; no document text is parsed as markup.
+  var footnoteDefinitionStart = /(^|\n)\[\^([^\]\s]+)\]:[ \t]*/g;
+  var footnoteReference = /\[\^([^\]\s]+)\]/g;
+
+  function readFootnoteDefinitions(paragraph) {
+    var first = paragraph.firstChild;
+    if (!first || first.nodeType !== Node.TEXT_NODE ||
+        !/^\[\^[^\]\s]+\]:/.test(first.data)) {
+      return null;
+    }
+    var definitions = [];
+    var current = null;
+    Array.from(paragraph.childNodes).forEach(function (node) {
+      if (node.nodeType !== Node.TEXT_NODE) {
+        current.nodes.push(node);
+        return;
+      }
+      var data = node.data;
+      var last = 0;
+      var match;
+      footnoteDefinitionStart.lastIndex = 0;
+      while ((match = footnoteDefinitionStart.exec(data))) {
+        // A definition starts a line: the start of the paragraph, or after a
+        // line break inside the text.
+        if (match.index === 0 && !match[1] && node !== first) {
+          continue;
+        }
+        if (current && match.index > last) {
+          current.nodes.push(document.createTextNode(data.slice(last, match.index)));
+        }
+        current = { label: match[2].toLowerCase(), nodes: [] };
+        definitions.push(current);
+        last = match.index + match[0].length;
+      }
+      if (last < data.length) {
+        current.nodes.push(document.createTextNode(data.slice(last)));
+      }
+    });
+    return definitions;
+  }
+
+  function footnoteSkipped(node) {
+    return !!node.parentElement.closest("pre, code, a, x-equation, svg");
+  }
+
+  function linkFootnoteReferences(root, definitions, notes) {
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    var texts = [];
+    for (var node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.data.indexOf("[^") >= 0 && !footnoteSkipped(node)) {
+        texts.push(node);
+      }
+    }
+    texts.forEach(function (text) {
+      var data = text.data;
+      var pieces = [];
+      var last = 0;
+      var match;
+      footnoteReference.lastIndex = 0;
+      while ((match = footnoteReference.exec(data))) {
+        var label = match[1].toLowerCase();
+        if (!definitions.has(label)) {
+          continue;
+        }
+        var note = notes.get(label);
+        if (!note) {
+          note = { number: notes.size + 1, label: label, references: 0 };
+          notes.set(label, note);
+        }
+        note.references += 1;
+        var link = document.createElement("a");
+        link.href = "#fn:" + note.number;
+        link.id = "fnref:" + note.number +
+          (note.references > 1 ? ":" + note.references : "");
+        link.className = "footnote-ref";
+        link.textContent = String(note.number);
+        var sup = document.createElement("sup");
+        sup.appendChild(link);
+        pieces.push(data.slice(last, match.index), sup);
+        last = match.index + match[0].length;
+      }
+      if (pieces.length) {
+        pieces.push(data.slice(last));
+        text.replaceWith.apply(text, pieces.filter(function (piece) {
+          return piece !== "";
+        }));
+      }
+    });
+  }
+
+  function prepareFootnotes() {
+    var definitions = new Map();
+    Array.from(elements.article.querySelectorAll("p")).forEach(function (paragraph) {
+      if (paragraph.closest("li, table")) {
+        return;
+      }
+      var found = readFootnoteDefinitions(paragraph);
+      if (!found) {
+        return;
+      }
+      found.forEach(function (definition) {
+        // The first definition of a label wins.
+        if (!definitions.has(definition.label)) {
+          definitions.set(definition.label, definition.nodes);
+        }
+      });
+      paragraph.remove();
+    });
+    if (!definitions.size) {
+      return;
+    }
+
+    var notes = new Map();
+    linkFootnoteReferences(elements.article, definitions, notes);
+    if (!notes.size) {
+      return;
+    }
+    var list = document.createElement("ol");
+    // A note can refer to another note, which then joins the end of the list.
+    var ordered = [];
+    for (var index = 0; index < notes.size; index += 1) {
+      var label = Array.from(notes.keys())[index];
+      var body = document.createElement("p");
+      definitions.get(label).forEach(function (node) {
+        body.appendChild(node);
+      });
+      linkFootnoteReferences(body, definitions, notes);
+      ordered.push({ note: notes.get(label), body: body });
+    }
+    ordered.forEach(function (entry) {
+      var item = document.createElement("li");
+      item.id = "fn:" + entry.note.number;
+      var body = entry.body;
+      while (body.lastChild && body.lastChild.nodeType === Node.TEXT_NODE &&
+             !body.lastChild.data.trim()) {
+        body.lastChild.remove();
+      }
+      for (var reference = 1; reference <= entry.note.references; reference += 1) {
+        var back = document.createElement("a");
+        back.href = "#fnref:" + entry.note.number +
+          (reference > 1 ? ":" + reference : "");
+        back.className = "footnote-backref";
+        back.setAttribute("aria-label", "Back to reference " + entry.note.number +
+          (reference > 1 ? "-" + reference : ""));
+        back.textContent = "↩";
+        if (reference > 1) {
+          var count = document.createElement("sup");
+          count.textContent = String(reference);
+          back.appendChild(count);
+        }
+        body.append(" ", back);
+      }
+      item.appendChild(body);
+      list.appendChild(item);
+    });
+    var section = document.createElement("section");
+    section.className = "footnotes";
+    section.setAttribute("aria-label", "Footnotes");
+    section.appendChild(list);
+    elements.article.appendChild(section);
+  }
+
   function prepareDiagrams() {
     var blocks = Array.from(
       elements.article.querySelectorAll("pre > code.language-mermaid")
@@ -1582,6 +1750,7 @@
     prepareLinks();
     wrapTables();
     prepareCallouts();
+    prepareFootnotes();
     prepareHeadings();
     prepareDiagrams();
     renderMath();

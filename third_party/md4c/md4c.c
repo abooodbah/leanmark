@@ -2188,6 +2188,11 @@ md_is_link_reference_definition(MD_CTX* ctx, const MD_LINE* lines, MD_SIZE n_lin
         return FALSE;
     label_is_multiline = (label_contents_line_index != line_index);
 
+    /* LeanMark: "[^label]:" starts a footnote definition, as on GitHub. The
+     * reader page draws footnotes, so it is never a link reference definition. */
+    if(CH(label_contents_beg) == _T('^'))
+        return FALSE;
+
     /* Colon. */
     if(off >= lines[line_index].end  ||  CH(off) != _T(':'))
         return FALSE;

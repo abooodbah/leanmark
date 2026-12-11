@@ -379,6 +379,21 @@ const CALLOUTS_HTML = [
   "</blockquote>",
 ].join("\n");
 
+// MD4C output for tests/fixtures/footnotes.md, with the footnote guard in
+// third_party/md4c/md4c.c.
+const FOOTNOTES_HTML = [
+  "<h1>Footnotes</h1>",
+  "<p>Text with a note[^1], a named one[^Note], and the first again[^1].",
+  "A missing one[^zz] stays text, and so does <code>[^1]</code> in code.</p>",
+  "<blockquote>",
+  "<p>A quote with a note[^q].</p>",
+  "</blockquote>",
+  "<p>[^1]: First note with <strong>bold</strong>.",
+  "[^NOTE]: <a href=\"https://example.com\">https://example.com</a>",
+  "[^unused]: Never referenced.</p>",
+  "<p>[^q]: Source <strong>x</strong>[^y]: not a definition</p>",
+].join("\n");
+
 const SOFT_THEME_TOKENS = {
   dim: {
     "--canvas": "#1e2023",
@@ -675,6 +690,123 @@ async function checkCallouts(client, origin) {
       " theme (" + lowest.toFixed(2) + ")");
   }
   await client.send("Emulation.setEmulatedMedia", { features: [] });
+}
+
+// Footnotes, as GitHub shows them: references become numbered links in the
+// order they are first used, and the notes move to a list at the end with
+// links back. A label is matched in any case, a definition nobody refers to
+// is left out, and a reference without a definition stays text.
+async function checkFootnotes(client, origin) {
+  await client.send("Page.navigate", { url: origin + "/reader.html?lang=en" });
+  await waitFor(client, 'window.__posted && window.__posted.indexOf("ready") >= 0',
+    "the reader to load again for the footnotes");
+  const deliver = (data) => client.evaluate(
+    "window.__deliver(" + JSON.stringify(data) + "); true");
+  await deliver({ type: "host", copySource: true, tabs: true });
+  await deliver({
+    type: "document", tabId: 1, theme: "light", fileName: "footnotes.md",
+    path: "/fixtures/footnotes.md", documentBaseUrl: "", sourceBytes: 400,
+    hasMermaid: false, html: FOOTNOTES_HTML,
+  });
+  await waitFor(client, 'document.documentElement.dataset.renderState === "ready"',
+    "the footnote document");
+  const notes = await client.evaluate(`(function () {
+    var article = document.getElementById("article");
+    var section = article.querySelector("section.footnotes");
+    return {
+      references: Array.from(article.querySelectorAll("sup > a.footnote-ref")).map(function (a) {
+        return [a.textContent, a.getAttribute("href"), a.id];
+      }),
+      paragraph: article.querySelector("p").textContent,
+      code: article.querySelector("p code").textContent,
+      last: !!section && article.lastElementChild === section,
+      label: section && section.getAttribute("aria-label"),
+      notes: section ? Array.from(section.querySelectorAll("ol > li")).map(function (li) {
+        return {
+          id: li.id,
+          text: li.textContent,
+          bold: !!li.querySelector("strong"),
+          link: !!li.querySelector('a[href="https://example.com"]'),
+          back: Array.from(li.querySelectorAll("a.footnote-backref")).map(function (a) {
+            return [a.getAttribute("href"), a.getAttribute("aria-label")];
+          })
+        };
+      }) : [],
+      leftover: Array.from(article.querySelectorAll("p")).filter(function (p) {
+        return /^\\[\\^/.test(p.textContent);
+      }).length,
+      unused: article.textContent.indexOf("Never referenced") >= 0,
+      headings: article.querySelectorAll("h1, h2, h3, h4, h5, h6").length,
+      quote: article.querySelector("blockquote").textContent.trim()
+    };
+  })()`);
+  check(JSON.stringify(notes.references) === JSON.stringify([
+    ["1", "#fn:1", "fnref:1"], ["2", "#fn:2", "fnref:2"],
+    ["1", "#fn:1", "fnref:1:2"], ["3", "#fn:3", "fnref:3"],
+  ]), "references become numbered links in order of first use, in any case " +
+    JSON.stringify(notes.references));
+  check(/A missing one\[\^zz\] stays text/.test(notes.paragraph) && notes.code === "[^1]",
+    "a reference without a definition and one in code stay text " +
+    JSON.stringify([notes.paragraph, notes.code]));
+  check(notes.last && notes.label === "Footnotes" && JSON.stringify(notes.notes.map((note) =>
+    [note.id, note.text, note.back])) === JSON.stringify([
+    ["fn:1", "First note with bold. ↩ ↩2",
+      [["#fnref:1", "Back to reference 1"], ["#fnref:1:2", "Back to reference 1-2"]]],
+    ["fn:2", "https://example.com ↩", [["#fnref:2", "Back to reference 2"]]],
+    // A "[^y]:" after other text on the line does not start a definition.
+    ["fn:3", "Source x[^y]: not a definition ↩", [["#fnref:3", "Back to reference 3"]]],
+  ]) && notes.notes[0].bold && notes.notes[1].link,
+  "the notes are listed at the end with links back to each reference " +
+    JSON.stringify(notes.notes));
+  check(notes.leftover === 0 && !notes.unused && notes.quote === "A quote with a note3.",
+    "definitions leave the text, and an unused one is left out " + JSON.stringify(notes));
+  check(notes.headings === 1, "the notes add no heading, so section copy keeps its count");
+
+  // Following a reference brings its note into view below the toolbar, and
+  // the back link returns to the reference.
+  const placed = (selector) => client.evaluate(`(function () {
+    var target = document.getElementById(${JSON.stringify(selector)});
+    var rect = target.getBoundingClientRect();
+    var chrome = document.querySelector(".chrome").getBoundingClientRect().bottom;
+    return rect.top >= chrome - 1 && rect.bottom <= innerHeight + 1;
+  })()`);
+  // Space before, between and after, so neither target sits at an end of the
+  // page where the browser could not scroll it under the toolbar.
+  await client.evaluate(`(function () {
+    var article = document.getElementById("article");
+    var spacer = function () {
+      var block = document.createElement("div");
+      block.style.height = "3000px";
+      return block;
+    };
+    article.insertBefore(spacer(), article.firstChild);
+    article.insertBefore(spacer(), article.querySelector("section.footnotes"));
+    article.appendChild(spacer());
+    return true;
+  })()`);
+  // At 200% the document is zoomed but the toolbar is not, which is where an
+  // offset that ignores the zoom would hide the target.
+  await deliver({ type: "zoom", percent: 200 });
+  // A DOM click, as the outline jump test uses: mouse coordinates under CSS
+  // zoom differ between Chrome versions.
+  await client.evaluate('document.getElementById("fnref:3").click(); true');
+  await waitFor(client, `(function () {
+    var target = document.getElementById("fn:3");
+    var rect = target.getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= innerHeight;
+  })()`, "the third note to come into view");
+  check(await placed("fn:3"), "following a reference at 200% shows its note below the toolbar");
+  check(JSON.stringify(await client.evaluate("window.__posted.filter(function (m) { " +
+    "return m.indexOf('open-link') === 0; })")) === "[]",
+  "footnote links stay in the page and ask the host for nothing");
+  await client.evaluate(
+    'document.getElementById("fn:3").querySelector("a.footnote-backref").click(); true');
+  await waitFor(client, `(function () {
+    var rect = document.getElementById("fnref:3").getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= innerHeight;
+  })()`, "the reference to come back into view");
+  check(await placed("fnref:3"), "the back link at 200% returns to the reference below the toolbar");
+  await deliver({ type: "zoom", percent: 100 });
 }
 
 // The version line and the optional update check (docs/update-check.md).
@@ -2701,6 +2833,7 @@ async function run() {
     await press(client, "Escape");
 
     await checkCallouts(client, origin);
+    await checkFootnotes(client, origin);
     await checkFileDrop(client, origin);
     await checkUpdateCheck(client, origin);
 

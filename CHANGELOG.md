@@ -12,6 +12,12 @@ versioning.
   GitHub shows it: a title with an icon and a coloured rule, in every theme.
   GitHub's rules decide what counts: the marker in any case, at the top level
   of the document, with text after it. Anything else stays a quote.
+- Footnotes. `[^1]` links to a numbered list of notes at the end of the
+  document, with links back to each reference, as on GitHub.
+- Front matter. A YAML block between `---` lines at the top of a file shows as
+  a small table of its keys and values, or as YAML code when it is nested.
+  Before, it showed as a rule and a heading made of its lines, and that
+  heading moved section copy off by one section.
 
 ## [0.11.0] - 2026-12-04
 

@@ -194,6 +194,191 @@ std::string_view TrimTrailingWhitespace(std::string_view value) {
     return value;
 }
 
+// A YAML block at the very top of a file, between two "---" lines, as static
+// site generators and GitHub read it. The body starts on the line after the
+// closing "---". Without a closing line the file has no front matter.
+struct FrontMatter {
+    bool found = false;
+    std::string_view yaml;
+    std::size_t bodyOffset = 0;
+};
+
+bool IsFrontMatterDelimiter(std::string_view line) {
+    while (!line.empty() &&
+           (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) {
+        line.remove_suffix(1);
+    }
+    return line == "---";
+}
+
+FrontMatter FindFrontMatter(std::string_view markdown) {
+    FrontMatter result;
+    const auto lineEnd = [markdown](std::size_t from) {
+        const auto end = markdown.find('\n', from);
+        return end == std::string_view::npos ? markdown.size() : end;
+    };
+    const auto firstEnd = lineEnd(0);
+    if (!IsFrontMatterDelimiter(markdown.substr(0, firstEnd))) {
+        return result;
+    }
+    const auto yamlStart = firstEnd + 1;
+    for (auto lineStart = yamlStart; lineStart < markdown.size();) {
+        const auto end = lineEnd(lineStart);
+        if (IsFrontMatterDelimiter(
+                markdown.substr(lineStart, end - lineStart))) {
+            result.found = true;
+            result.yaml = markdown.substr(yamlStart, lineStart - yamlStart);
+            result.bodyOffset = end == markdown.size() ? end : end + 1;
+            return result;
+        }
+        lineStart = end + 1;
+    }
+    return result;
+}
+
+void AppendEscapedHtml(std::string& output, std::string_view text) {
+    for (const char character : text) {
+        switch (character) {
+            case '&': output += "&amp;"; break;
+            case '<': output += "&lt;"; break;
+            case '>': output += "&gt;"; break;
+            case '"': output += "&quot;"; break;
+            default: output += character; break;
+        }
+    }
+}
+
+std::string_view TrimSpaces(std::string_view value) {
+    while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) {
+        value.remove_prefix(1);
+    }
+    while (!value.empty() && (value.back() == ' ' || value.back() == '\t' ||
+                              value.back() == '\r')) {
+        value.remove_suffix(1);
+    }
+    return value;
+}
+
+// Reads one "key: value" line of flat YAML. Returns false for anything this
+// small reader does not take on (nesting, lists, block text, anchors, tags,
+// quoted keys); the caller then shows the whole block as YAML code.
+bool ReadFlatYamlLine(
+    std::string_view line, std::string& key, std::string& value) {
+    if (line.empty() || line.front() == ' ' || line.front() == '\t' ||
+        line.front() == '-' || line.front() == '"' || line.front() == '\'' ||
+        line.front() == '?') {
+        return false;
+    }
+    std::size_t colon = std::string_view::npos;
+    for (std::size_t at = line.find(':'); at != std::string_view::npos;
+         at = line.find(':', at + 1)) {
+        if (at + 1 == line.size() || line[at + 1] == ' ' ||
+            line[at + 1] == '\t') {
+            colon = at;
+            break;
+        }
+    }
+    if (colon == std::string_view::npos) {
+        return false;
+    }
+    key = std::string(TrimSpaces(line.substr(0, colon)));
+    auto rest = TrimSpaces(line.substr(colon + 1));
+    if (key.empty() || rest.empty()) {
+        return false;
+    }
+    const char first = rest.front();
+    if (first == '|' || first == '>' || first == '&' || first == '*' ||
+        first == '!') {
+        return false;
+    }
+    if (first == '"' || first == '\'') {
+        value.clear();
+        std::size_t at = 1;
+        bool closed = false;
+        for (; at < rest.size(); ++at) {
+            if (rest[at] == first) {
+                if (first == '\'' && at + 1 < rest.size() && rest[at + 1] == '\'') {
+                    value += '\'';
+                    ++at;
+                    continue;
+                }
+                closed = true;
+                break;
+            }
+            value += rest[at];
+        }
+        const auto after = closed ? TrimSpaces(rest.substr(at + 1))
+                                  : std::string_view("x");
+        return after.empty() || after.front() == '#';
+    }
+    // A plain value ends at a comment.
+    for (std::size_t at = 1; at < rest.size(); ++at) {
+        if (rest[at] == '#' && (rest[at - 1] == ' ' || rest[at - 1] == '\t')) {
+            rest = TrimSpaces(rest.substr(0, at));
+            break;
+        }
+    }
+    value = std::string(rest);
+    return true;
+}
+
+// GitHub shows flat front matter as a one-row table, keys as the header. A
+// block this reader cannot lay out as a table shows as YAML code instead, so
+// nothing in it is lost or reinterpreted.
+std::string RenderFrontMatter(std::string_view yaml) {
+    std::vector<std::pair<std::string, std::string>> fields;
+    bool flat = true;
+    for (std::size_t start = 0; start < yaml.size() && flat;) {
+        auto end = yaml.find('\n', start);
+        if (end == std::string_view::npos) {
+            end = yaml.size();
+        }
+        const auto line = yaml.substr(start, end - start);
+        start = end + 1;
+        const auto trimmed = TrimSpaces(line);
+        if (trimmed.empty() || trimmed.front() == '#') {
+            continue;
+        }
+        std::string key;
+        std::string value;
+        if (ReadFlatYamlLine(line, key, value)) {
+            fields.emplace_back(std::move(key), std::move(value));
+        } else {
+            flat = false;
+        }
+    }
+
+    std::string html;
+    if (flat) {
+        if (fields.empty()) {
+            return html;
+        }
+        html += "<table class=\"front-matter\"><thead><tr>";
+        for (const auto& field : fields) {
+            html += "<th>";
+            AppendEscapedHtml(html, field.first);
+            html += "</th>";
+        }
+        html += "</tr></thead><tbody><tr>";
+        for (const auto& field : fields) {
+            html += "<td>";
+            AppendEscapedHtml(html, field.second);
+            html += "</td>";
+        }
+        html += "</tr></tbody></table>\n";
+        return html;
+    }
+
+    html += "<pre class=\"front-matter\"><code class=\"language-yaml\">";
+    for (const char character : yaml) {
+        if (character != '\r') {
+            AppendEscapedHtml(html, std::string_view(&character, 1));
+        }
+    }
+    html += "</code></pre>\n";
+    return html;
+}
+
 }  // namespace
 
 RenderResult RenderMarkdownUtf8(std::string_view markdown) {
@@ -214,7 +399,15 @@ RenderResult RenderMarkdownUtf8(std::string_view markdown) {
     // Rendered HTML runs a little larger than its source. Reserving for that up
     // front avoids growing by doubling, which left a large document's HTML in
     // a buffer nearly twice its size that the WebKit hosts keep.
-    result.html.reserve(markdown.size() + markdown.size() / 2 + 4096);
+    // Front matter is drawn here and the parser only sees the body; the
+    // heading scan below skips it the same way.
+    const auto frontMatter = FindFrontMatter(markdown);
+    if (frontMatter.found) {
+        result.html = RenderFrontMatter(frontMatter.yaml);
+        markdown.remove_prefix(frontMatter.bodyOffset);
+    }
+    result.html.reserve(
+        result.html.size() + markdown.size() + markdown.size() / 2 + 4096);
     const int renderStatus = md_html(
         markdown.data(),
         static_cast<MD_SIZE>(markdown.size()),
@@ -369,9 +562,12 @@ std::vector<MarkdownHeading> FindHeadings(std::string_view markdown) {
     if (markdown.size() > std::numeric_limits<MD_SIZE>::max()) {
         return {};
     }
+    const auto frontMatter = FindFrontMatter(markdown);
+    const std::size_t bodyOffset = frontMatter.found ? frontMatter.bodyOffset : 0;
+    const auto body = markdown.substr(bodyOffset);
     HeadingScan scan;
-    scan.base = markdown.data();
-    scan.size = markdown.size();
+    scan.base = body.data();
+    scan.size = body.size();
 
     MD_PARSER parser = {};
     parser.abi_version = 0;
@@ -381,9 +577,15 @@ std::vector<MarkdownHeading> FindHeadings(std::string_view markdown) {
     parser.enter_span = ScanSpan;
     parser.leave_span = ScanSpan;
     parser.text = ScanText;
-    if (md_parse(markdown.data(), static_cast<MD_SIZE>(markdown.size()),
+    if (md_parse(body.data(), static_cast<MD_SIZE>(body.size()),
                  &parser, &scan) != 0) {
         return {};
+    }
+    // Offsets count from the start of the file, front matter included.
+    for (auto& heading : scan.headings) {
+        if (heading.lineStart != std::string_view::npos) {
+            heading.lineStart += bodyOffset;
+        }
     }
     return std::move(scan.headings);
 }

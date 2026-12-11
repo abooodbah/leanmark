@@ -346,6 +346,8 @@ browser-free renderer, or a claim to the lowest possible RAM use.
 - CommonMark plus GFM tables, task lists, autolinks, and strikethrough.
 - GitHub callouts (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, and
   `[!CAUTION]`) with their title, icon, and colour, by GitHub's rules.
+- Footnotes (`[^1]`) with a numbered list and back links, and YAML front
+  matter shown as a table of keys and values, as on GitHub.
 - Lazy, offline Mermaid rendering with strict mode and bounded diagram input.
 - Math between `$...$` (inline) and `$$...$$` (display), typeset offline with
   bundled KaTeX. KaTeX loads only when a document has math. A price such as
