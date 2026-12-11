@@ -48,6 +48,16 @@ for (const guard of [
   assert.match(host, guard, `Linux host security guard is missing: ${guard}`);
 }
 
+// A launch returns to its caller at once, but a smoke test or an update check
+// test must run in the foreground (or it passes without checking anything,
+// or loses its output), and an AppImage must not outlive its mount.
+const entry = await read("src/linux/main.cpp");
+assert.match(
+  entry,
+  /const bool testLaunch = state\.smokeTest \|\| state\.update\.endpoint \|\|\s*state\.update\.now \|\| state\.update\.store \|\|\s*g_getenv\("LEANMARK_TEST_SCRIPT"\) != nullptr;\s*if \(!testLaunch && g_getenv\("APPIMAGE"\) == nullptr\) \{\s*DetachFromCaller\(\);/,
+  "the Linux entry point must detach every launch but a smoke test or an AppImage"
+);
+
 assert.doesNotMatch(
   host,
   /webkit_web_context_set_sandbox_enabled/,

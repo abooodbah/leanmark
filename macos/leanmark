@@ -1,0 +1,14 @@
+#!/bin/sh
+# The leanmark command: opens Markdown files in LeanMark and returns at once.
+# The Homebrew cask links it onto PATH, so it first follows that link back to
+# the LeanMark.app it belongs to.
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in
+    /*) self=$link ;;
+    *) self=$(dirname "$self")/$link ;;
+  esac
+done
+app=$(cd "$(dirname "$self")/../.." && pwd)
+exec open -a "$app" "$@"

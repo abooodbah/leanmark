@@ -267,6 +267,20 @@ def main() -> int:
     require("connect-src 'none'" in reader_html,
             "the reader page makes no request of its own")
 
+    # The leanmark command for the Homebrew cask's binary stanza: it finds
+    # its bundle through the cask's symlink and hands the files to that
+    # LeanMark with open, which returns at once.
+    command = mac / "leanmark"
+    require(command.is_file(), "the bundle's leanmark command is missing")
+    contains_all(command.read_text("utf-8"), [
+        'while [ -L "$self" ]',
+        'exec open -a "$app"',
+    ], "leanmark command")
+    cmake = (mac / "CMakeLists.txt").read_text("utf-8")
+    require('"${CMAKE_CURRENT_LIST_DIR}/leanmark"' in cmake and
+            "Resources/leanmark" in cmake,
+            "the build must put the leanmark command in Contents/Resources")
+
     print("LeanMark macOS static checks: PASS")
     return 0
 

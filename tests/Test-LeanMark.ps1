@@ -236,7 +236,10 @@ function Test-StaticInvariants {
 
     Assert-Match $main 'CommandLineToArgvW' 'Windows command lines must use the system parser.'
     Assert-Match $main 'argument\s*==\s*L"--"' 'The option terminator must be supported for dash-prefixed file names.'
-    Assert-NotMatch $main 'CreateProcessW' 'Extra documents must open as tabs, not as more reader processes.'
+    # The one other process a launch may start is its own detached copy, for
+    # a caller that would wait, and that copy holds none of the caller's handles.
+    Assert-Equal ([regex]::Matches($main, 'CreateProcessW\(').Count) 1 'Extra documents must open as tabs, not as more reader processes.'
+    Assert-Match $main 'CreateProcessW\(executable\.c_str\(\), commandLine\.data\(\), nullptr, nullptr,\s*FALSE,' 'The detached copy must not inherit the caller''s handles.'
     Assert-Match $main 'CreateMutexW' 'A second launch must find the running reader through its mutex.'
     Assert-Match $main 'QueryFullProcessImageNameW' 'Forwarding must stay within the same executable path.'
     Assert-Match $main 'AllowSetForegroundWindow' 'The forwarding launch must pass on its right to take the foreground.'
@@ -468,6 +471,72 @@ function Test-RuntimeWindow {
         Write-TestPass 'multi-file and later launches share one window as tabs'
     } finally {
         Stop-LeanMarkTestProcessTree -RootProcess $multi
+    }
+
+    # `leanmark FILE` from Git Bash, a script or an AI agent: the caller hands
+    # over its standard handles, waits for the process and reads its output
+    # to the end. It must get both back at once while the reader keeps
+    # running, and a second call must reach the same window as a tab.
+    $readers = @()
+    try {
+        foreach ($document in @($showcase, $linked)) {
+            $start = [System.Diagnostics.ProcessStartInfo]::new($exe)
+            $start.Arguments = ('--update-check-store=launch-{0} -- "{1}"' -f $PID, $document)
+            $start.UseShellExecute = $false
+            $start.RedirectStandardOutput = $true
+            $start.RedirectStandardError = $true
+            $clock = [System.Diagnostics.Stopwatch]::StartNew()
+            $caller = [System.Diagnostics.Process]::Start($start)
+            $output = $caller.StandardOutput.ReadToEndAsync()
+            $errors = $caller.StandardError.ReadToEndAsync()
+            Assert-True ($caller.WaitForExit(5000)) 'A launch from a caller that waits must return at once.'
+            Assert-True ($output.Wait(5000) -and $errors.Wait(5000)) 'A launch must not keep the caller''s output pipe open.'
+            Assert-Equal $caller.ExitCode 0 'A launch from a caller that waits must exit cleanly.'
+            Write-TestNote ('the caller got its prompt back after {0} ms' -f $clock.ElapsedMilliseconds)
+            $deadline = [DateTime]::UtcNow.AddSeconds(15)
+            do {
+                $readers = @(Get-LeanMarkHosts -ExePath $exe)
+                if ($readers.Count -ge 1) { break }
+                Start-Sleep -Milliseconds 100
+            } while ([DateTime]::UtcNow -lt $deadline)
+            Assert-Equal $readers.Count 1 'One reader must keep running after the caller has its prompt back.'
+            $pattern = [regex]::Escape([System.IO.Path]::GetFileName($document)) + '.*LeanMark'
+            Wait-LeanMarkTitle -Process $readers[0] -Pattern $pattern
+        }
+        Write-TestPass 'a launch from a waiting caller returns at once and later launches reach the same window'
+    } finally {
+        foreach ($reader in $readers) { Stop-LeanMarkTestProcessTree -RootProcess $reader }
+    }
+
+    # A Scoop shim waits for the program it starts and, run from PowerShell or
+    # cmd, hands over no handles. The shim is told by the <name>.shim file
+    # beside it. Here a copy of cmd.exe with such a file stands in for the
+    # shim; `start /wait` waits for LeanMark as the shim does.
+    $shimFolder = Join-Path ([System.IO.Path]::GetTempPath()) ('leanmark-shim-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $shimFolder | Out-Null
+    $readers = @()
+    try {
+        $shim = Join-Path $shimFolder 'leanmark.exe'
+        Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\cmd.exe') -Destination $shim
+        [System.IO.File]::WriteAllText((Join-Path $shimFolder 'leanmark.shim'), ('path = "{0}"' -f $exe))
+        $start = [System.Diagnostics.ProcessStartInfo]::new($shim)
+        $start.Arguments = ('/d /c start "" /wait "{0}" --update-check-store=launch-{1} -- "{2}"' -f $exe, $PID, $showcase)
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $caller = [System.Diagnostics.Process]::Start($start)
+        Assert-True ($caller.WaitForExit(5000)) 'A launch through a Scoop shim must return at once.'
+        $deadline = [DateTime]::UtcNow.AddSeconds(15)
+        do {
+            $readers = @(Get-LeanMarkHosts -ExePath $exe)
+            if ($readers.Count -ge 1) { break }
+            Start-Sleep -Milliseconds 100
+        } while ([DateTime]::UtcNow -lt $deadline)
+        Assert-Equal $readers.Count 1 'The reader must keep running after the shim returns.'
+        Write-TestPass 'a launch through a Scoop shim returns at once'
+    } finally {
+        foreach ($reader in $readers) { Stop-LeanMarkTestProcessTree -RootProcess $reader }
+        if ($caller -and -not $caller.HasExited) { $caller.Kill() }
+        Remove-Item -LiteralPath $shimFolder -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 

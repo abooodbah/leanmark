@@ -165,6 +165,14 @@ if(BUILD_TESTING)
             --smoke-test
             "${LEANMARK_REPOSITORY_ROOT}/tests/fixtures/long-outline.md")
   set_tests_properties(LeanMarkMacWebKitOutline PROPERTIES TIMEOUT 45)
+  # The leanmark command for the Homebrew cask: returns at once and opens
+  # the file in LeanMark.
+  add_test(
+    NAME LeanMarkMacCommand
+    COMMAND bash "${CMAKE_CURRENT_LIST_DIR}/tests/test-command.sh"
+            "$<TARGET_BUNDLE_DIR:LeanMark>"
+            "${LEANMARK_REPOSITORY_ROOT}/tests/fixtures/simple.md")
+  set_tests_properties(LeanMarkMacCommand PROPERTIES TIMEOUT 30)
 endif()
 
 add_custom_target(package_macos
