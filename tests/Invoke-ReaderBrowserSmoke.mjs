@@ -1087,6 +1087,12 @@ async function checkCodeCopy(client, origin) {
     await client.evaluate('document.querySelector(".copy-code").click(); true');
   };
 
+  // Before any document the button is hidden from screen readers, and its
+  // "Copied" is never read on its own: the live region says it once.
+  check(await client.evaluate('document.getElementById("codeCopy").getAttribute("aria-hidden") === "true" && ' +
+    'document.querySelector(".copy-code-status").getAttribute("aria-hidden") === "true"'),
+  "the copy button is hidden from screen readers until a block has it");
+
   await deliver({ type: "host", copySource: true, copyText: true, tabs: true });
 
   // A long document adds two elements per block, its pre and code, and
@@ -1510,6 +1516,16 @@ async function checkCodeCopy(client, origin) {
       "the copy button speaks " + language + " " + JSON.stringify(label));
     await leave();
   }
+
+  // The button is reached only from its block: Tab from the last block's
+  // button leaves the document and does not come back to the button.
+  await client.evaluate(BLOCK(5) + ".focus(); true");
+  await tab();
+  check(await activeIs(BUTTON), "the last block's button");
+  await tab();
+  check(!(await activeIs(BUTTON)) && !(await activeIs(BLOCK(5))),
+    "Tab from the last block's button goes on past the document");
+  await client.evaluate("document.activeElement.blur(); true");
 
   // An engine without :focus-visible shows the button for any focus.
   await client.evaluate(`window.__matches = Element.prototype.matches;
