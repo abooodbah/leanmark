@@ -88,6 +88,15 @@
   --callout-important: #8250df;
   --callout-warning: #9a6700;
   --callout-caution: #d1242f;
+  --syntax-keyword: #cf222e;
+  --syntax-title: #7443d0;
+  --syntax-constant: #0550ae;
+  --syntax-string: #0a3069;
+  --syntax-builtin: #953800;
+  --syntax-comment: #5f6772;
+  --syntax-tag: #116329;
+  --syntax-addition: #116329;
+  --syntax-deletion: #82071e;
 
   --space-1: 0.25rem;
   --space-2: 0.5rem;
@@ -141,6 +150,15 @@
     --callout-important: #ab7df8;
     --callout-warning: #d29922;
     --callout-caution: #f85149;
+    --syntax-keyword: #ff7b72;
+    --syntax-title: #d2a8ff;
+    --syntax-constant: #79c0ff;
+    --syntax-string: #a5d6ff;
+    --syntax-builtin: #ffa657;
+    --syntax-comment: #8b949e;
+    --syntax-tag: #7ee787;
+    --syntax-addition: #aff5b4;
+    --syntax-deletion: #ffdcd7;
   }
 }
 
@@ -165,6 +183,15 @@
   --callout-important: #ab7df8;
   --callout-warning: #d29922;
   --callout-caution: #f85149;
+  --syntax-keyword: #ff7b72;
+  --syntax-title: #d2a8ff;
+  --syntax-constant: #79c0ff;
+  --syntax-string: #a5d6ff;
+  --syntax-builtin: #ffa657;
+  --syntax-comment: #8b949e;
+  --syntax-tag: #7ee787;
+  --syntax-addition: #aff5b4;
+  --syntax-deletion: #ffdcd7;
 }
 
 /* Dim and Dusk are softer dark themes for long reading (issue #6). Body text
@@ -195,6 +222,15 @@
   --callout-important: #a383ea;
   --callout-warning: #c69026;
   --callout-caution: #ec6b61;
+  --syntax-keyword: #f47067;
+  --syntax-title: #dcbdfb;
+  --syntax-constant: #6cb6ff;
+  --syntax-string: #96d0ff;
+  --syntax-builtin: #f69d50;
+  --syntax-comment: #909aa5;
+  --syntax-tag: #8ddb8c;
+  --syntax-addition: #b4f1b4;
+  --syntax-deletion: #ffd8d3;
 }
 
 .theme-swatch[data-swatch="dusk"],
@@ -221,6 +257,15 @@
   --callout-important: #a383ea;
   --callout-warning: #c69026;
   --callout-caution: #ec6b61;
+  --syntax-keyword: #f47067;
+  --syntax-title: #dcbdfb;
+  --syntax-constant: #6cb6ff;
+  --syntax-string: #96d0ff;
+  --syntax-builtin: #f69d50;
+  --syntax-comment: #909aa5;
+  --syntax-tag: #8ddb8c;
+  --syntax-addition: #b4f1b4;
+  --syntax-deletion: #ffd8d3;
 }
 
 :root[data-theme="light"] {
@@ -1011,6 +1056,81 @@ button {
 
 .article pre code {
   white-space: pre;
+}
+
+/* Syntax colours (highlight.js class names), from the theme's tokens. */
+.article .hljs-keyword,
+.article .hljs-doctag,
+.article .hljs-template-tag,
+.article .hljs-template-variable,
+.article .hljs-type,
+.article .hljs-variable.language_ {
+  color: var(--syntax-keyword);
+}
+
+.article .hljs-title,
+.article .hljs-title.class_,
+.article .hljs-title.function_ {
+  color: var(--syntax-title);
+}
+
+.article .hljs-attr,
+.article .hljs-attribute,
+.article .hljs-literal,
+.article .hljs-meta,
+.article .hljs-number,
+.article .hljs-operator,
+.article .hljs-variable,
+.article .hljs-selector-attr,
+.article .hljs-selector-class,
+.article .hljs-selector-id,
+.article .hljs-section {
+  color: var(--syntax-constant);
+}
+
+.article .hljs-regexp,
+.article .hljs-string,
+.article .hljs-meta .hljs-string {
+  color: var(--syntax-string);
+}
+
+.article .hljs-built_in,
+.article .hljs-symbol,
+.article .hljs-bullet {
+  color: var(--syntax-builtin);
+}
+
+.article .hljs-comment,
+.article .hljs-code,
+.article .hljs-formula {
+  color: var(--syntax-comment);
+}
+
+.article .hljs-name,
+.article .hljs-quote,
+.article .hljs-selector-tag,
+.article .hljs-selector-pseudo {
+  color: var(--syntax-tag);
+}
+
+.article .hljs-subst {
+  color: inherit;
+}
+
+.article .hljs-emphasis {
+  font-style: italic;
+}
+
+.article .hljs-strong {
+  font-weight: 600;
+}
+
+.article .hljs-addition {
+  color: var(--syntax-addition);
+}
+
+.article .hljs-deletion {
+  color: var(--syntax-deletion);
 }
 
 /* Footnotes, as GitHub shows them: small numbered references, and the notes

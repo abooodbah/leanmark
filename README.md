@@ -348,6 +348,9 @@ browser-free renderer, or a claim to the lowest possible RAM use.
   `[!CAUTION]`) with their title, icon, and colour, by GitHub's rules.
 - Footnotes (`[^1]`) with a numbered list and back links, and YAML front
   matter shown as a table of keys and values, as on GitHub.
+- Syntax colours for fenced code that names a language (36 common languages,
+  with bundled highlight.js), in every theme. highlight.js loads only when a
+  document has such a block.
 - Lazy, offline Mermaid rendering with strict mode and bounded diagram input.
 - Math between `$...$` (inline) and `$$...$$` (display), typeset offline with
   bundled KaTeX. KaTeX loads only when a document has math. A price such as

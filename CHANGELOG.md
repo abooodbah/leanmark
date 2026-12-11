@@ -18,6 +18,11 @@ versioning.
   a small table of its keys and values, or as YAML code when it is nested.
   Before, it showed as a rule and a heading made of its lines, and that
   heading moved section copy off by one section.
+- Syntax colours in fenced code blocks that name a language, in all five
+  themes, with the bundled highlight.js and its 36 common languages. It loads
+  only when a document has such a block, like KaTeX for math. A block over
+  100,000 characters, or past 2,000,000 characters of code in one document,
+  stays plain.
 
 ## [0.11.0] - 2026-12-04
 

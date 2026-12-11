@@ -1630,6 +1630,105 @@
     }
   }
 
+  // Syntax colours for fenced code with a language tag. highlight.js loads
+  // only when a document has such a block, like Mermaid and KaTeX, so a
+  // document without code starts exactly as before.
+  var highlightLoader = null;
+  var highlightBlockLimit = 100000;
+  var highlightTotalLimit = 2000000;
+
+  function loadHighlighter() {
+    if (window.hljs) {
+      return Promise.resolve(window.hljs);
+    }
+    if (highlightLoader) {
+      return highlightLoader;
+    }
+    highlightLoader = new Promise(function (resolve, reject) {
+      var script = document.createElement("script");
+      script.src = "/vendor/highlight/highlight.min.js";
+      script.addEventListener("load", function () {
+        if (window.hljs) {
+          resolve(window.hljs);
+        } else {
+          reject(new Error("highlight.js did not initialize."));
+        }
+      }, { once: true });
+      script.addEventListener("error", function () {
+        reject(new Error("The local highlight.js bundle could not be loaded."));
+      }, { once: true });
+      document.head.appendChild(script);
+    });
+    return highlightLoader;
+  }
+
+  // Plain text needs no colours, so it does not load highlight.js either.
+  var plainLanguages = ["text", "txt", "plain", "plaintext"];
+
+  function codeLanguage(code) {
+    var match = /(?:^|\s)language-([^\s]+)/.exec(code.className);
+    var language = match ? match[1] : "";
+    return plainLanguages.indexOf(language.toLowerCase()) >= 0 ? "" : language;
+  }
+
+  // highlight.js escapes the code it is given. Its markup still only reaches
+  // the page through an inert <template> and this check: nothing but <span>
+  // elements with a class attribute, and exactly the original text.
+  function applyHighlight(code, markup, text) {
+    var template = document.createElement("template");
+    template.innerHTML = markup;
+    var elementsOk = Array.from(template.content.querySelectorAll("*"))
+      .every(function (element) {
+        return element.tagName === "SPAN" && element.attributes.length === 1 &&
+          /^(?:hljs|language)-[\w-]+(?: [\w-]+)*$/.test(element.getAttribute("class") || "");
+      });
+    if (!elementsOk || template.content.textContent !== text) {
+      return false;
+    }
+    code.replaceChildren(template.content);
+    return true;
+  }
+
+  async function highlightCode() {
+    var blocks = Array.from(elements.article.querySelectorAll("pre > code"))
+      .filter(function (code) {
+        return codeLanguage(code) !== "";
+      });
+    if (!blocks.length) {
+      return;
+    }
+    document.documentElement.dataset.codeState = "loading";
+    var hljs;
+    try {
+      hljs = await loadHighlighter();
+    } catch (_error) {
+      // The code stays readable, just without colours.
+      document.documentElement.dataset.codeState = "failed";
+      return;
+    }
+    // Blocks of a document replaced meanwhile are no longer in the page;
+    // colouring them changes nothing on screen.
+    var budget = highlightTotalLimit;
+    blocks.forEach(function (code) {
+      var language = codeLanguage(code);
+      var text = code.textContent || "";
+      if (!hljs.getLanguage(language) ||
+          text.length > highlightBlockLimit || text.length > budget) {
+        return;
+      }
+      budget -= text.length;
+      try {
+        var result = hljs.highlight(text, { language: language, ignoreIllegals: true });
+        if (applyHighlight(code, result.value, text)) {
+          code.classList.add("hljs");
+        }
+      } catch (_error) {
+        // A block highlight.js cannot read stays plain.
+      }
+    });
+    document.documentElement.dataset.codeState = "ready";
+  }
+
   // The keys stay on the figure so a language change can write it again.
   function renderDiagramError(figure, titleKey, detailKey) {
     setExpandable(figure, false);
@@ -1754,6 +1853,7 @@
     prepareHeadings();
     prepareDiagrams();
     renderMath();
+    highlightCode();
     showReader();
     document.documentElement.dataset.renderState =
       data.hasMermaid ? "diagrams" : "ready";

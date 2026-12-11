@@ -323,8 +323,8 @@ std::optional<const char*> AppAssetContentType(std::string_view relativePath) {
         kFontFiles.end()) {
         return "font/woff2";
     }
-    if (const char* mathType = core::MathAssetContentType(relativePath)) {
-        return mathType;
+    if (const char* lazyType = core::LazyAssetContentType(relativePath)) {
+        return lazyType;
     }
     return std::nullopt;
 }
@@ -1601,6 +1601,30 @@ void LinuxApp::StartSmokeProbe() {
       });
     }());
   }
+  // A document with tagged code must reach highlight.js through the app
+  // scheme allowlist. Whether a block gets colours depends on its language
+  // (the reader smoke test checks that); here highlight.js has to load.
+  function codeWorks(done) {
+    var blocks = Array.from(document.querySelectorAll(
+      '#article pre > code[class*="language-"]')).filter(function (code) {
+        return !/(^|\s)language-(text|txt|plain|plaintext)(\s|$)/i.test(code.className);
+      });
+    if (!blocks.length) {
+      done(true, "none");
+      return;
+    }
+    var tries = 0;
+    (function next() {
+      var state = document.documentElement.dataset.codeState;
+      if (state !== "ready" && state !== "failed" && tries++ < 60) {
+        window.setTimeout(next, 100);
+        return;
+      }
+      var coloured = document.querySelectorAll(
+        '#article pre > code[class*="language-"] span[class^="hljs-"]').length;
+      done(state === "ready" && !!window.hljs, state + " spans " + coloured);
+    }());
+  }
   function inspect() {
     attempts += 1;
     var ready = document.documentElement.dataset.renderState === "ready";
@@ -1621,8 +1645,15 @@ void LinuxApp::StartSmokeProbe() {
             return;
           }
           mathWorks(function (mathOk, mathState) {
-            window.webkit.messageHandlers.leanmark.postMessage(
-              mathOk ? "smoke-ok" : "smoke-failed|Math: " + mathState);
+            if (!mathOk) {
+              window.webkit.messageHandlers.leanmark.postMessage(
+                "smoke-failed|Math: " + mathState);
+              return;
+            }
+            codeWorks(function (codeOk, codeState) {
+              window.webkit.messageHandlers.leanmark.postMessage(
+                codeOk ? "smoke-ok" : "smoke-failed|Code: " + codeState);
+            });
           });
         });
       });

@@ -50,7 +50,7 @@ NSSet<NSString *> *ApplicationResourceAllowlist(void) {
           @"fonts/ibm-plex-serif-latin-600-normal.woff2",
           @"fonts/ibm-plex-mono-latin-400-normal.woff2",
       ]];
-      for (const auto path : leanmark::core::MathAssetPaths()) {
+      for (const auto path : leanmark::core::LazyAssetPaths()) {
           [paths addObject:[[NSString alloc] initWithBytes:path.data()
                                                     length:path.size()
                                                   encoding:NSUTF8StringEncoding]];

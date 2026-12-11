@@ -43,7 +43,8 @@ $requiredPayloadFiles = @(
   'assets\reader.js',
   'assets\vendor\mermaid.min.js',
   'assets\vendor\katex\katex.min.js',
-  'assets\vendor\katex\katex.min.css'
+  'assets\vendor\katex\katex.min.css',
+  'assets\vendor\highlight\highlight.min.js'
 )
 foreach ($relativePath in $requiredPayloadFiles) {
   $requiredPath = Join-Path $resolvedDist $relativePath
