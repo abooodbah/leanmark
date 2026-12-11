@@ -1013,6 +1013,40 @@ button {
   white-space: pre;
 }
 
+/* Footnotes, as GitHub shows them: small numbered references, and the notes
+   in a smaller list after a rule at the end of the document. */
+.article sup {
+  line-height: 0;
+}
+
+.article .footnote-ref,
+.article .footnote-backref {
+  padding: 0 0.1em;
+  text-decoration: none;
+}
+
+.article .footnotes {
+  margin-top: var(--space-10);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 15px;
+}
+
+.article .footnotes ol {
+  margin-bottom: 0;
+}
+
+.article .footnotes li > p {
+  margin-bottom: var(--space-2);
+}
+
+/* Front matter (YAML at the top of a file), shown in the smaller text of the
+   footnotes so it reads as details about the document. */
+.article .front-matter {
+  font-size: 15px;
+}
+
 .article hr {
   height: 1px;
   margin: var(--space-12) 0;

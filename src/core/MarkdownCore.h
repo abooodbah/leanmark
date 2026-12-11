@@ -31,6 +31,9 @@ struct FileRenderResult {
 
 // Validates UTF-8, removes an optional BOM, and renders GFM-compatible HTML.
 // Raw HTML is deliberately disabled because Markdown files can be untrusted.
+// A YAML front matter block at the top of the file (between two "---" lines)
+// is not given to the parser: flat "key: value" lines show as a one-row table,
+// as GitHub shows them, and anything else as an escaped YAML code block.
 RenderResult RenderMarkdownUtf8(std::string_view markdown);
 
 // Portable file adapter used by non-Windows hosts. Windows keeps its explicit
@@ -65,7 +68,8 @@ struct MarkdownHeading {
 // Headings in document order, found with the same parser and flags the renderer
 // uses, so entry i is always the i-th <h1>..<h6> in RenderMarkdownUtf8() output.
 // A separate line scanner would disagree with it on fences, containers, and
-// setext underlines.
+// setext underlines. Front matter is skipped the same way, and lineStart still
+// counts from the start of the input.
 std::vector<MarkdownHeading> FindHeadings(std::string_view markdown);
 
 struct SectionResult {
