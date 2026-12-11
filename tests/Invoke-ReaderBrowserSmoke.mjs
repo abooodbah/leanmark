@@ -787,7 +787,9 @@ async function checkFootnotes(client, origin) {
   // At 200% the document is zoomed but the toolbar is not, which is where an
   // offset that ignores the zoom would hide the target.
   await deliver({ type: "zoom", percent: 200 });
-  await clickSelector(client, 'a[id="fnref:3"]');
+  // A DOM click, as the outline jump test uses: mouse coordinates under CSS
+  // zoom differ between Chrome versions.
+  await client.evaluate('document.getElementById("fnref:3").click(); true');
   await waitFor(client, `(function () {
     var target = document.getElementById("fn:3");
     var rect = target.getBoundingClientRect();
@@ -797,7 +799,8 @@ async function checkFootnotes(client, origin) {
   check(JSON.stringify(await client.evaluate("window.__posted.filter(function (m) { " +
     "return m.indexOf('open-link') === 0; })")) === "[]",
   "footnote links stay in the page and ask the host for nothing");
-  await clickSelector(client, 'li[id="fn:3"] a.footnote-backref');
+  await client.evaluate(
+    'document.getElementById("fn:3").querySelector("a.footnote-backref").click(); true');
   await waitFor(client, `(function () {
     var rect = document.getElementById("fnref:3").getBoundingClientRect();
     return rect.top >= 0 && rect.bottom <= innerHeight;
