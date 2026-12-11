@@ -505,7 +505,9 @@ function Test-RuntimeWindow {
         }
         Write-TestPass 'a launch from a waiting caller returns at once and later launches reach the same window'
     } finally {
-        foreach ($reader in $readers) { Stop-LeanMarkTestProcessTree -RootProcess $reader }
+        # After a failure the reader may be the caller itself, still holding
+        # this script's pipes, so every reader of this build is stopped.
+        foreach ($reader in @(Get-LeanMarkHosts -ExePath $exe)) { Stop-LeanMarkTestProcessTree -RootProcess $reader }
     }
 
     # A Scoop shim waits for the program it starts and, run from PowerShell or
@@ -534,8 +536,8 @@ function Test-RuntimeWindow {
         Assert-Equal $readers.Count 1 'The reader must keep running after the shim returns.'
         Write-TestPass 'a launch through a Scoop shim returns at once'
     } finally {
-        foreach ($reader in $readers) { Stop-LeanMarkTestProcessTree -RootProcess $reader }
         if ($caller -and -not $caller.HasExited) { $caller.Kill() }
+        foreach ($reader in @(Get-LeanMarkHosts -ExePath $exe)) { Stop-LeanMarkTestProcessTree -RootProcess $reader }
         Remove-Item -LiteralPath $shimFolder -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
