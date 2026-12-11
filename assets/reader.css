@@ -1025,6 +1025,13 @@ button {
   text-decoration: none;
 }
 
+/* As for headings: the html scroll padding alone left a zoomed note under
+   the toolbar in Linux CI's Chrome, so the offset is divided by the zoom. */
+.article [id^="fn:"],
+.article [id^="fnref:"] {
+  scroll-margin-top: calc(var(--anchor-offset) / var(--reader-zoom));
+}
+
 .article .footnotes {
   margin-top: var(--space-10);
   padding-top: var(--space-5);
