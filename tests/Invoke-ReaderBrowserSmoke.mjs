@@ -1251,6 +1251,18 @@ async function checkCodeCopy(client, origin) {
     "document.activeElement.blur(); true");
   check(await activeIs("document.body") && placed(grown, 1) && grown.opacity === "1",
     "content growing above keeps the button on its block " + JSON.stringify(grown));
+  // So does a zoom change, which leaves the column's width as it was.
+  await client.evaluate(BLOCK(1) + ".focus(); true");
+  for (let step = 0; step < 3 && !(await activeIs(BLOCK(2))); step += 1) {
+    await tab();
+  }
+  await deliver({ type: "zoom", percent: 150 });
+  await delay(200);
+  const refit = await placement(2);
+  await deliver({ type: "zoom", percent: 100 });
+  await client.evaluate("document.activeElement.blur(); true");
+  check(placed(refit, 1.5) && refit.opacity === "1",
+    "a zoom change keeps the button on a block reached with Tab " + JSON.stringify(refit));
 
   // A real click on the button: once the pointer leaves, it hides, though
   // the button keeps the click's focus.
@@ -1321,10 +1333,11 @@ async function checkCodeCopy(client, origin) {
     "Tab again reaches the copy button " + JSON.stringify(reached));
   // While it has keyboard focus, pointing at another block does not take it away.
   await hover(2);
-  await leave();
   const kept = await placement(0);
   check(await activeIs(BUTTON) && placed(kept, 1) && kept.opacity === "1",
-    "the focused button stays on its block while the pointer moves " + JSON.stringify(kept));
+    "the focused button stays on its block while the pointer is on another " +
+    JSON.stringify(kept));
+  await leave();
 
   // Enter copies the exact code, without the colour markup or the final
   // newline, through the host.
@@ -1365,10 +1378,12 @@ async function checkCodeCopy(client, origin) {
   check(!(await activeIs(BUTTON)) && !(await activeIs(BLOCK(1))),
     "Shift+Tab from a block goes back past it, not to the button");
   await client.evaluate(BLOCK(1) + ".focus(); true");
-  for (const [name, modifiers] of [["Alt", 1], ["Ctrl", 2], ["Meta", 4]]) {
-    await client.evaluate(BLOCK(1) + ".focus(); true");
-    await tab(modifiers);
-    check(!(await activeIs(BUTTON)), name + "+Tab on a block is left to the browser and the app");
+  // The browser keeps some of these keys for itself, so the page gets them
+  // as events.
+  for (const name of ["altKey", "ctrlKey", "metaKey"]) {
+    await client.evaluate(BLOCK(1) + ".focus(); " + BLOCK(1) + ".dispatchEvent(new KeyboardEvent(" +
+      '"keydown", { key: "Tab", bubbles: true, cancelable: true, ' + name + ": true })); true");
+    check(!(await activeIs(BUTTON)), name + " with Tab on a block is left to the browser and the app");
   }
   await client.evaluate(BLOCK(1) + ".focus(); true");
   await press(client, "Tab");
@@ -1455,6 +1470,7 @@ async function checkCodeCopy(client, origin) {
   await clearPosted();
   await copyFrom(0);
   await deliver({ type: "copied", requestId: 8, ok: true });
+  await leave();
   check(await client.evaluate('document.querySelector(".copy-code").hasAttribute("data-copied")'),
     "Copied shows before the document changes");
   await show(long(2000000) + long(2000001));
@@ -1485,7 +1501,7 @@ async function checkCodeCopy(client, origin) {
   await hover(1);
   const onIt = await buttonCentre();
   await mouse(onIt.x, onIt.y);
-  await show("<p>Short.</p>\n");
+  await show('<p>Short, with <a href="#end">a link</a>.</p>\n');
   await delay(400);
   check(await client.evaluate('!document.getElementById("codeCopy").hasAttribute("data-shown") && ' +
     "window.__opacity(" + BUTTON + ') === "0"'),
@@ -1493,6 +1509,10 @@ async function checkCodeCopy(client, origin) {
   await clearPosted();
   await client.evaluate(BUTTON + ".click(); true");
   check((await copies()).length === 0, "the button with no block copies nothing");
+  await client.evaluate('document.querySelector("#article a").focus(); true');
+  await press(client, "Tab");
+  check(!(await activeIs(BUTTON)), "with no block, Tab never goes to the button");
+  await client.evaluate("document.activeElement.blur(); true");
   await leave();
   await show(CODE_HTML);
   await waitFor(client, 'document.documentElement.dataset.codeState === "ready"',
