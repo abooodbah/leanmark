@@ -205,6 +205,50 @@ the test; try again a day later. Google asks testers to keep the app installed
 for 14 days. The APK is also attached to each
 [Android release](https://github.com/abooodbah/leanmark-android/releases).
 
+## Use it from a terminal or an AI agent
+
+`leanmark plan.md` opens the file and gives the prompt back at once, so a script
+or an AI agent is never left waiting. On Windows the file opens as a new tab in
+the LeanMark window that is already open; on Linux and macOS it opens in a new
+window. LeanMark reloads the file whenever it changes on disk.
+
+The `leanmark` command comes with the winget, Scoop, Chocolatey and Microsoft
+Store installs, the .deb (`/usr/bin/leanmark`), and the Homebrew cask. For the
+per-user installer in the ZIP, or an AppImage, add an alias.
+
+PowerShell, in your `$PROFILE`:
+
+```powershell
+Set-Alias leanmark "$env:LOCALAPPDATA\Programs\LeanMark\LeanMark.exe"
+```
+
+Git Bash on Windows, in `~/.bashrc`:
+
+```bash
+alias leanmark='"$LOCALAPPDATA/Programs/LeanMark/LeanMark.exe"'
+```
+
+bash on Linux with the AppImage, in `~/.bashrc` (use the path where you keep
+the AppImage):
+
+```bash
+leanmark() { setsid -f ~/Applications/LeanMark.AppImage "$@" >/dev/null 2>&1; }
+```
+
+To have an AI agent show you what it writes, add one line to its instructions.
+
+In `CLAUDE.md`:
+
+```markdown
+After writing a plan or report in Markdown, run `leanmark <file>` so I can read it; LeanMark reloads it as you edit.
+```
+
+In `AGENTS.md`:
+
+```markdown
+When you write a plan, review or report as a Markdown file, run `leanmark <file>` once; it returns at once, and LeanMark shows each later change.
+```
+
 ## Platform releases
 
 | Operating system | Architecture | v0.11.0 artifact | Runtime and verification |

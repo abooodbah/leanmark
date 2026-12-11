@@ -131,6 +131,10 @@ add_custom_command(TARGET LeanMark POST_BUILD
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different
           "${LEANMARK_REPOSITORY_ROOT}/THIRD_PARTY_NOTICES.md"
           "$<TARGET_FILE_DIR:LeanMark>/../Resources/THIRD_PARTY_NOTICES.md"
+  # The leanmark command the Homebrew cask links onto PATH.
+  COMMAND install -m 755
+          "${CMAKE_CURRENT_LIST_DIR}/leanmark"
+          "$<TARGET_FILE_DIR:LeanMark>/../Resources/leanmark"
   COMMENT "Embedding offline resources and license notices"
   VERBATIM)
 
@@ -165,6 +169,14 @@ if(BUILD_TESTING)
             --smoke-test
             "${LEANMARK_REPOSITORY_ROOT}/tests/fixtures/long-outline.md")
   set_tests_properties(LeanMarkMacWebKitOutline PROPERTIES TIMEOUT 45)
+  # The leanmark command for the Homebrew cask: returns at once and opens
+  # the file in LeanMark.
+  add_test(
+    NAME LeanMarkMacCommand
+    COMMAND bash "${CMAKE_CURRENT_LIST_DIR}/tests/test-command.sh"
+            "$<TARGET_BUNDLE_DIR:LeanMark>"
+            "${LEANMARK_REPOSITORY_ROOT}/tests/fixtures/simple.md")
+  set_tests_properties(LeanMarkMacCommand PROPERTIES TIMEOUT 30)
 endif()
 
 add_custom_target(package_macos

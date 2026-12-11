@@ -26,6 +26,12 @@ versioning.
 - A copy button on every code block. It shows when you point at the block or
   reach it with Tab, copies the code exactly as written, and says "Copied"
   for a moment. It is translated into Chinese and Japanese.
+- `leanmark FILE` from a terminal, a script or an AI agent returns at once.
+  On Windows, a launch from Git Bash, a script's pipe or a Scoop shim hands
+  the file to a detached copy (or to the open window, as a tab); on Linux the
+  reader moves to a session of its own. The macOS app carries a `leanmark`
+  command for the Homebrew cask. The README has a section with aliases and
+  lines for CLAUDE.md and AGENTS.md.
 
 ## [0.11.0] - 2026-12-04
 
