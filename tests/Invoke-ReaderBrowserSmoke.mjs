@@ -789,7 +789,10 @@ async function checkFootnotes(client, origin) {
     var target = document.getElementById(${JSON.stringify(selector)});
     var rect = target.getBoundingClientRect();
     var chrome = document.querySelector(".chrome").getBoundingClientRect().bottom;
-    return rect.top >= chrome - 1 && rect.bottom <= innerHeight + 1;
+    var placed = rect.top >= chrome - 1 && rect.bottom <= innerHeight + 1;
+    // The numbers go into the check's message when it fails.
+    return placed || JSON.stringify({ top: rect.top, bottom: rect.bottom,
+      toolbar: chrome, innerHeight: innerHeight, scrollY: scrollY });
   })()`);
   // A smooth scroll passes through the viewport before it stops, so the
   // place is read once the page has stopped moving.
@@ -830,7 +833,9 @@ async function checkFootnotes(client, origin) {
     return rect.top >= 0 && rect.bottom <= innerHeight;
   })()`, "the third note to come into view");
   await settled();
-  check(await placed("fn:3"), "following a reference at 200% shows its note below the toolbar");
+  const note = await placed("fn:3");
+  check(note === true, "following a reference at 200% shows its note below the toolbar " +
+    (note === true ? "" : note));
   check(JSON.stringify(await client.evaluate("window.__posted.filter(function (m) { " +
     "return m.indexOf('open-link') === 0; })")) === "[]",
   "footnote links stay in the page and ask the host for nothing");
@@ -841,7 +846,9 @@ async function checkFootnotes(client, origin) {
     return rect.top >= 0 && rect.bottom <= innerHeight;
   })()`, "the reference to come back into view");
   await settled();
-  check(await placed("fnref:3"), "the back link at 200% returns to the reference below the toolbar");
+  const back = await placed("fnref:3");
+  check(back === true, "the back link at 200% returns to the reference below the toolbar " +
+    (back === true ? "" : back));
   await deliver({ type: "zoom", percent: 100 });
 }
 
@@ -1038,14 +1045,18 @@ async function checkCodeCopy(client, origin) {
         return b.getAttribute("aria-label") + "|" + b.type + "|" + b.textContent;
       }),
       resting: getComputedStyle(document.querySelector("#article .copy-code")).opacity,
+      // A browser without hover (touch, and Linux CI's headless Chrome)
+      // shows the button faintly at rest instead.
+      noHover: matchMedia("(hover: none)").matches,
       text: document.getElementById("article").innerText
     };
   })()`);
   check(layout.blocks === 6 && layout.wrapped === 6 && layout.buttons === 6 &&
     layout.names.every((name) => name === "Copy code|button|"),
   "every code block has one copy button named Copy code " + JSON.stringify(layout.names));
-  check(layout.resting === "0" && !/Copy/.test(layout.text),
-    "the button is hidden at rest and adds no text to the document");
+  check(layout.resting === (layout.noHover ? "0.6" : "0") && !/Copy/.test(layout.text),
+    "the button is hidden at rest (faint without hover) and adds no text to the document " +
+    JSON.stringify({ resting: layout.resting, noHover: layout.noHover }));
 
   // Hover and keyboard focus show it.
   const point = await client.evaluate(`(function () {
