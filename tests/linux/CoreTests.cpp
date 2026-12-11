@@ -262,6 +262,111 @@ void TestSections() {
         "heading i in the source must be heading i in the rendered page");
 }
 
+bool Contains(const std::string& text, const std::string& part) {
+    return text.find(part) != std::string::npos;
+}
+
+// A leading YAML block shows as a table of its keys and values, as GitHub
+// shows it, and never as a rule plus a setext heading. md4c alone renders
+// "---\ntitle: x\n---" as <hr> then <h2>, which also shifted every section
+// index by one.
+void TestFrontMatter() {
+    namespace core = leanmark::core;
+    const std::string flat =
+        "---\ntitle: Release plan\nauthor: \"Sam <sam@example.com>\"\n"
+        "tags: [docs, plan]\nsummary: 'It''s short' # a comment\n---\n"
+        "# Plan\n\nBody.\n\n## Steps\n\nOne.\n";
+    const auto table = core::RenderMarkdownUtf8(flat);
+    Expect(table.ok, "a document with front matter should render");
+    Expect(
+        table.html.rfind(
+            "<table class=\"front-matter\"><thead><tr><th>title</th>"
+            "<th>author</th><th>tags</th><th>summary</th></tr></thead>"
+            "<tbody><tr><td>Release plan</td>"
+            "<td>Sam &lt;sam@example.com&gt;</td><td>[docs, plan]</td>"
+            "<td>It's short</td></tr></tbody></table>\n",
+            0) == 0,
+        "flat front matter should open the page as an escaped table of keys "
+        "and values, with quotes and comments removed");
+    Expect(!Contains(table.html, "<hr"),
+           "front matter should not render as a horizontal rule");
+    Expect(CountRenderedHeadings(table.html) == 2 &&
+               Contains(table.html, "<h1>Plan</h1>"),
+           "front matter should not become a heading");
+
+    const auto headings = core::FindHeadings(flat);
+    Expect(headings.size() == 2 && headings[0].level == 1 &&
+               headings[0].lineStart == flat.find("# Plan"),
+           "heading offsets should point into the whole file, past the "
+           "front matter");
+    Expect(Section(flat, 0) == "# Plan\n\nBody.\n\n## Steps\n\nOne.",
+           "section copy should find the first heading after front matter");
+    Expect(Section(flat, 1) == "## Steps\n\nOne.",
+           "section copy should find a later heading after front matter");
+    Expect(core::ExtractSection(flat, 0).headingCount == 2,
+           "the heading count should match the rendered page");
+    Expect(Section(flat, -1) == flat.substr(0, flat.size() - 1),
+           "whole-document copy should keep the front matter");
+
+    const std::string nested =
+        "---\r\ntitle: x\r\nauthors:\r\n  - Sam\r\n  - <Lee>\r\n---\r\n"
+        "Text\r\n";
+    const auto code = core::RenderMarkdownUtf8(nested);
+    Expect(code.html.rfind(
+               "<pre class=\"front-matter\"><code class=\"language-yaml\">"
+               "title: x\nauthors:\n  - Sam\n  - &lt;Lee&gt;\n</code></pre>\n"
+               "<p>Text</p>\n",
+               0) == 0,
+           "nested front matter should show as an escaped YAML code block");
+
+    const auto bom = core::RenderMarkdownUtf8("\xEF\xBB\xBF---\nk: v\n---\n");
+    Expect(bom.html == "<table class=\"front-matter\"><thead><tr><th>k</th>"
+                       "</tr></thead><tbody><tr><td>v</td></tr></tbody></table>\n",
+           "front matter after a byte order mark should still be found");
+
+    const auto empty = core::RenderMarkdownUtf8("---\n---\nText\n");
+    Expect(empty.html == "<p>Text</p>\n", "empty front matter shows nothing");
+
+    const auto unclosed = core::RenderMarkdownUtf8("---\ntitle: x\n\nText\n");
+    Expect(unclosed.html.rfind("<hr>\n<p>title: x</p>", 0) == 0,
+           "a block that is never closed is ordinary Markdown");
+    const auto later = core::RenderMarkdownUtf8("Intro\n\n---\nk: v\n---\n");
+    Expect(!Contains(later.html, "front-matter"),
+           "only a block on the first line is front matter");
+    const auto spaced = core::RenderMarkdownUtf8(" ---\nk: v\n---\n");
+    Expect(!Contains(spaced.html, "front-matter"),
+           "the opening line must be exactly three dashes");
+    const auto trailing = core::RenderMarkdownUtf8("---  \nk: v\n---\t\nText\n");
+    Expect(Contains(trailing.html, "front-matter") &&
+               Contains(trailing.html, "<p>Text</p>"),
+           "spaces after the dashes are allowed");
+    const auto block = core::RenderMarkdownUtf8("---\nnote: |\n  line\n---\n");
+    Expect(Contains(block.html, "language-yaml"),
+           "a block scalar shows as YAML code");
+    const auto mapping = core::RenderMarkdownUtf8("---\nfirst\n---\n");
+    Expect(Contains(mapping.html, "language-yaml"),
+           "a line that is not key: value shows as YAML code");
+}
+
+// md4c has no footnotes. The page draws them (reader.js); the parser only has
+// to leave "[^label]: text" lines alone. Without the md4c change a one-word
+// or URL footnote became a link reference definition: the definition
+// vanished and every [^label] turned into a link.
+void TestFootnoteDefinitionsStayText() {
+    const auto rendered = leanmark::core::RenderMarkdownUtf8(
+        "Ref[^1] and[^2].\n\n[^1]: Source\n\n[^2]: https://example.com\n");
+    Expect(Contains(rendered.html, "<p>Ref[^1] and[^2].</p>"),
+           "footnote references should stay as text for the page");
+    Expect(Contains(rendered.html, "<p>[^1]: Source</p>"),
+           "a one-word footnote should stay in the page");
+    Expect(Contains(rendered.html, "<p>[^2]: <a href=\"https://example.com\">"),
+           "a URL footnote should stay in the page");
+    const auto links = leanmark::core::RenderMarkdownUtf8(
+        "[docs][ref]\n\n[ref]: https://example.com\n");
+    Expect(Contains(links.html, "<a href=\"https://example.com\">docs</a>"),
+           "ordinary link reference definitions still work");
+}
+
 void TestJsonEscaping() {
     const std::string input =
         std::string("\"\\\n\t") + std::string("\xE2\x80\xA8", 3);
@@ -932,6 +1037,8 @@ int main() {
     TestUpdateCheck();
     TestRenderer();
     TestSections();
+    TestFrontMatter();
+    TestFootnoteDefinitionsStayText();
     TestJsonEscaping();
     TestWordAtATimeScans();
     TestZoomLevels();
