@@ -323,6 +323,7 @@ function Test-Distribution {
         'assets\reader.html', 'assets\reader.css', 'assets\reader.js',
         'assets\vendor\mermaid.min.js',
         'assets\vendor\katex\katex.min.js', 'assets\vendor\katex\katex.min.css',
+        'assets\vendor\highlight\highlight.min.js',
         'assets\fonts\ibm-plex-sans-latin-400-normal.woff2',
         'assets\fonts\ibm-plex-sans-latin-500-normal.woff2',
         'assets\fonts\ibm-plex-sans-latin-600-normal.woff2',
@@ -335,16 +336,19 @@ function Test-Distribution {
         Assert-True (Test-Path -LiteralPath $path -PathType Leaf) "Required distribution file is missing: $relative"
         Assert-True ((Get-Item -LiteralPath $path).Length -gt 0) "Distribution file is empty: $relative"
     }
-    # The KaTeX files staged here must be exactly the list the Linux and macOS
-    # hosts allow, or math would load on Windows and fail on those hosts.
+    # The KaTeX and highlight.js files staged here must be exactly the list the
+    # Linux and macOS hosts allow, or math and code colours would load on
+    # Windows and fail on those hosts.
     $core = Read-TextFile (Join-Path $repoRoot 'src\core\MarkdownCore.cpp')
-    $allowed = @([regex]::Matches($core, '"(vendor/katex/[^"]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
-    $katexRoot = Join-Path $resolvedDist 'assets'
-    $staged = @(Get-ChildItem -LiteralPath (Join-Path $katexRoot 'vendor\katex') -Recurse -File | ForEach-Object {
-        $_.FullName.Substring($katexRoot.Length + 1).Replace('\', '/')
-    } | Sort-Object)
-    Assert-Equal $allowed.Count 22 'MarkdownCore.cpp should list the KaTeX script, stylesheet and 20 fonts.'
-    Assert-Equal ($staged -join ',') ($allowed -join ',') 'Staged KaTeX files must match MathAssetPaths() in MarkdownCore.cpp.'
+    $allowed = @([regex]::Matches($core, '"(vendor/(?:katex|highlight)/[^"]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
+    $assetsRoot = Join-Path $resolvedDist 'assets'
+    $staged = @(foreach ($folder in 'vendor\katex', 'vendor\highlight') {
+        Get-ChildItem -LiteralPath (Join-Path $assetsRoot $folder) -Recurse -File | ForEach-Object {
+            $_.FullName.Substring($assetsRoot.Length + 1).Replace('\', '/')
+        }
+    }) | Sort-Object
+    Assert-Equal $allowed.Count 23 'MarkdownCore.cpp should list the KaTeX script, stylesheet and 20 fonts, and highlight.js.'
+    Assert-Equal ($staged -join ',') ($allowed -join ',') 'Staged KaTeX and highlight.js files must match LazyAssetPaths() in MarkdownCore.cpp.'
     Assert-True (Test-PeHeader (Join-Path $resolvedDist 'LeanMark.exe')) 'LeanMark.exe does not have a PE MZ header.'
     Assert-True (Test-PeHeader (Join-Path $resolvedDist 'WebView2Loader.dll')) 'WebView2Loader.dll does not have a PE MZ header.'
 
