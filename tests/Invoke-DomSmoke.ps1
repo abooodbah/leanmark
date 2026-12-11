@@ -236,7 +236,7 @@ function Test-TabsAndCopy {
         [System.IO.File]::WriteAllText($otherDocument, (@(
             '# Other folder', '', '![teal](pic.svg)', '', '## Part two', '',
             'First line', 'second line', '', '### Nested', '', 'Inside', '',
-            '```md', '# not a heading', '```', '', '## Part three', '', 'Last', ''
+            '```md', '# not a heading', 'echo "a|b" <x>', '```', '', '## Part three', '', 'Last', ''
         ) -join "`n"))
 
         $process = Start-DebuggableLeanMark -DocumentPath (Join-Path $PSScriptRoot 'fixtures\showcase.md') -Port ([ref]$port)
@@ -305,7 +305,7 @@ document.getElementById("fileName").textContent === "other.md" &&
         Invoke-WithClipboard { Set-Clipboard -Value $sentinel }
         [void](Invoke-CdpExpression -WebSocketUrl $socket -Expression 'document.querySelectorAll("#article .copy-section")[1].click(); true')
         $section = Wait-ClipboardChange -From $sentinel
-        $expectedSection = (@('## Part two', '', 'First line', 'second line', '', '### Nested', '', 'Inside', '', '```md', '# not a heading', '```') -join "`r`n")
+        $expectedSection = (@('## Part two', '', 'First line', 'second line', '', '### Nested', '', 'Inside', '', '```md', '# not a heading', 'echo "a|b" <x>', '```') -join "`r`n")
         Assert-Equal $section $expectedSection 'A section copy must be the exact Markdown of that section with CRLF endings.'
         Wait-DomCondition -WebSocketUrl $socket -Description 'the copied mark on the section button' -Expression 'document.querySelectorAll("#article .copy-section")[1].hasAttribute("data-copied")'
 
@@ -315,6 +315,15 @@ document.getElementById("fileName").textContent === "other.md" &&
         $expectedWhole = ([System.IO.File]::ReadAllText($otherDocument).TrimEnd() -replace "`n", "`r`n")
         Assert-Equal $whole $expectedWhole 'The toolbar copy must be the whole file with CRLF endings.'
         Write-TestPass 'real WebView DOM: section and whole-document copy give the exact Markdown source'
+
+        # The code block's copy button gives the code alone, through the host,
+        # with CRLF endings and no final line break.
+        Invoke-WithClipboard { Set-Clipboard -Value $sentinel }
+        [void](Invoke-CdpExpression -WebSocketUrl $socket -Expression 'document.querySelector("#article .copy-code").click(); true')
+        $codeCopy = Wait-ClipboardChange -From $sentinel
+        Assert-Equal $codeCopy ('# not a heading' + "`r`n" + 'echo "a|b" <x>') 'The code copy button must copy the exact code with CRLF endings.'
+        Wait-DomCondition -WebSocketUrl $socket -Description 'Copied beside the code copy button' -Expression 'document.querySelector("#article .copy-code").hasAttribute("data-copied") && document.querySelector("#article .copy-code-status").textContent === "Copied"'
+        Write-TestPass 'real WebView DOM: the code copy button copies the exact code'
 
         # Selecting a tab re-reads that file into the same page.
         $showcaseTab = @($after.tabs | Where-Object { $_.label -eq 'showcase.md' })[0]

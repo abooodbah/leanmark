@@ -82,6 +82,10 @@ def main() -> int:
         "message.frameInfo.isMainFrame",
         "IsExpectedAppURL(frameURL)",
         "window.LeanMarkHost.receive(payload)",
+        # Code copy goes through the host, which caps the text it accepts.
+        "@\"copyText\" : @YES",
+        "[command hasPrefix:@\"copy-text|\"]",
+        "kCopyTextMaxLength",
         "configureWebViewForDocument:document",
         "WKNavigationActionPolicyCancel",
         "WKNavigationResponsePolicyCancel",

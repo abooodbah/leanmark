@@ -1003,6 +1003,150 @@ async function checkCodeColours(client, origin) {
   }
 }
 
+// The copy button on code blocks: shown on hover or keyboard focus, named for
+// screen readers, copies the exact code through the host, says "Copied" for a
+// moment, and follows the interface language.
+async function checkCodeCopy(client, origin) {
+  await client.send("Page.navigate", { url: origin + "/reader.html?lang=en" });
+  await waitFor(client, 'window.__posted && window.__posted.indexOf("ready") >= 0',
+    "the reader to load again for the code copy button");
+  const deliver = (data) => client.evaluate(
+    "window.__deliver(" + JSON.stringify(data) + "); true");
+  const posted = () => client.evaluate("window.__posted.slice()");
+  const clearPosted = () => client.evaluate("window.__posted.length = 0; true");
+  const show = (html) => deliver({
+    type: "document", tabId: 1, theme: "light", fileName: "code.md",
+    path: "/fixtures/code.md", documentBaseUrl: "", sourceBytes: html.length,
+    hasMermaid: false, html,
+  });
+  await deliver({ type: "host", copySource: true, copyText: true, tabs: true });
+  await show(CODE_HTML + '<h2>After</h2>\n<p>Inline <code>x</code>.</p>\n');
+  await waitFor(client, 'document.documentElement.dataset.codeState === "ready"',
+    "the code blocks for the copy button");
+
+  const layout = await client.evaluate(`(function () {
+    var blocks = Array.from(document.querySelectorAll("#article pre"));
+    return {
+      blocks: blocks.length,
+      wrapped: blocks.filter(function (pre) {
+        var wrapper = pre.parentElement;
+        return wrapper.classList.contains("code-block") &&
+          wrapper.querySelectorAll(":scope > button.copy-code").length === 1;
+      }).length,
+      buttons: document.querySelectorAll("#article .copy-code").length,
+      names: Array.from(document.querySelectorAll("#article .copy-code")).map(function (b) {
+        return b.getAttribute("aria-label") + "|" + b.type + "|" + b.textContent;
+      }),
+      resting: getComputedStyle(document.querySelector("#article .copy-code")).opacity,
+      text: document.getElementById("article").innerText
+    };
+  })()`);
+  check(layout.blocks === 6 && layout.wrapped === 6 && layout.buttons === 6 &&
+    layout.names.every((name) => name === "Copy code|button|"),
+  "every code block has one copy button named Copy code " + JSON.stringify(layout.names));
+  check(layout.resting === "0" && !/Copy/.test(layout.text),
+    "the button is hidden at rest and adds no text to the document");
+
+  // Hover and keyboard focus show it.
+  const point = await client.evaluate(`(function () {
+    var pre = document.querySelector("#article pre");
+    pre.scrollIntoView({ block: "center" });
+    var rect = pre.getBoundingClientRect();
+    return { x: rect.left + 40, y: rect.top + rect.height / 2 };
+  }())`);
+  await client.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+  await delay(400);
+  check(await client.evaluate(
+    'getComputedStyle(document.querySelector("#article .copy-code")).opacity') === "1",
+  "hovering a code block shows its copy button");
+  await client.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2 });
+  await client.evaluate('document.querySelector("#article h1").tabIndex = -1; ' +
+    'document.querySelector("#article h1").focus(); true');
+  let focused = "";
+  for (let step = 0; step < 6 && focused !== "copy-code"; step += 1) {
+    await press(client, "Tab");
+    focused = await client.evaluate("document.activeElement.className");
+  }
+  await delay(400);
+  check(focused === "copy-code" && await client.evaluate(
+    'getComputedStyle(document.activeElement).opacity') === "1",
+  "Tab reaches the copy button and shows it (" + focused + ")");
+
+  // Enter copies the exact code, without the colour markup or the final
+  // newline, through the host.
+  await clearPosted();
+  // A key press with its character, so the focused button is activated.
+  for (const type of ["keyDown", "keyUp"]) {
+    await client.send("Input.dispatchKeyEvent", {
+      type, key: "Enter", code: "Enter", text: type === "keyDown" ? "\r" : undefined,
+      windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13,
+    });
+  }
+  const copies = (await posted()).filter((message) => message.startsWith("copy-text|"));
+  check(JSON.stringify(copies) === JSON.stringify(["copy-text|1|function greet(name) {\n" +
+    '  // Say hello.\n  return "Hello, " + name + 42;\n}']),
+  "the button asks the host to copy the raw code " + JSON.stringify(copies));
+  await deliver({ type: "copied", requestId: 1, ok: true });
+  const copied = await client.evaluate(`(function () {
+    var button = document.querySelector("#article .copy-code");
+    return { mark: button.hasAttribute("data-copied"),
+      status: button.previousElementSibling.textContent,
+      opacity: getComputedStyle(button).opacity };
+  })()`);
+  await waitFor(client, 'document.getElementById("liveStatus").textContent === "Code copied."',
+    "the copy to be announced", 3);
+  check(copied.mark && copied.status === "Copied" && copied.opacity === "1",
+    "a copy shows Copied beside the button " + JSON.stringify(copied));
+  await delay(1700);
+  check(await client.evaluate('(function () { var b = document.querySelector("#article .copy-code"); ' +
+    'return !b.hasAttribute("data-copied") && b.previousElementSibling.textContent === ""; })()'),
+  "Copied goes away after a moment");
+
+  // Markup characters copy as themselves; a failed copy shows no Copied.
+  await clearPosted();
+  await client.evaluate('document.querySelectorAll("#article .copy-code")[5].click(); true');
+  check(JSON.stringify((await posted()).filter((m) => m.startsWith("copy-text|"))) ===
+    JSON.stringify(['copy-text|2|<script>alert("x")</script>\n<img src=x onerror=alert(1)>']),
+  "code that looks like HTML is copied as its text");
+  await deliver({ type: "copied", requestId: 2, ok: false });
+  check(await client.evaluate('!document.querySelectorAll("#article .copy-code")[5]' +
+    '.hasAttribute("data-copied")'), "a failed copy does not say Copied");
+
+  // A host without copy-text: the page writes the clipboard itself.
+  await deliver({ type: "host", copySource: true, tabs: true });
+  await clearPosted();
+  await client.evaluate(`window.__written = [];
+    navigator.clipboard.writeText = function (text) {
+      window.__written.push(text);
+      return Promise.resolve();
+    };
+    document.querySelectorAll("#article .copy-code")[1].click(); true`);
+  await waitFor(client, 'document.querySelectorAll("#article .copy-code")[1].hasAttribute("data-copied")',
+    "the page's own copy", 3);
+  check(JSON.stringify(await client.evaluate("window.__written")) ===
+    JSON.stringify(["def area(r):\n    return 3.14 * r * r"]) &&
+    !(await posted()).some((m) => m.startsWith("copy-text|")),
+  "without host copy the page copies the code itself");
+
+  // The labels follow the interface language.
+  for (const [language, name, done] of [["zh-CN", "复制代码", "已复制"],
+    ["ja", "コードをコピー", "コピーしました"], ["en", "Copy code", "Copied"]]) {
+    await deliver({ type: "host", copySource: true, copyText: true, tabs: true,
+      language, systemLanguage: "en-US" });
+    await clearPosted();
+    await client.evaluate('document.querySelectorAll("#article .copy-code")[2].click(); true');
+    const id = Number(((await posted()).find((m) => m.startsWith("copy-text|")) || "").split("|")[1]);
+    await deliver({ type: "copied", requestId: id, ok: true });
+    const label = await client.evaluate(`(function () {
+      var button = document.querySelectorAll("#article .copy-code")[2];
+      return [button.getAttribute("aria-label"), button.title,
+        button.previousElementSibling.textContent];
+    })()`);
+    check(JSON.stringify(label) === JSON.stringify([name, name, done]),
+      "the copy button speaks " + language + " " + JSON.stringify(label));
+  }
+}
+
 // The version line and the optional update check (docs/update-check.md).
 // The page only shows what the host found and posts the reader's choices,
 // naming a version and never an address; the host makes the request and
@@ -3030,6 +3174,7 @@ async function run() {
     await checkCallouts(client, origin);
     await checkFootnotes(client, origin);
     await checkCodeColours(client, origin);
+    await checkCodeCopy(client, origin);
     await checkFileDrop(client, origin);
     await checkUpdateCheck(client, origin);
 

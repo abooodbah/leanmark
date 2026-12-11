@@ -1625,6 +1625,31 @@ void LinuxApp::StartSmokeProbe() {
       done(state === "ready" && !!window.hljs, state + " spans " + coloured);
     }());
   }
+  // The first code block's copy button must get the host's answer: the host
+  // writes the clipboard and the page marks the button.
+  function copyCodeWorks(done) {
+    var button = document.querySelector("#article .copy-code");
+    if (!document.querySelector("#article pre")) {
+      done(true, "none");
+      return;
+    }
+    if (!button) {
+      done(false, "no button");
+      return;
+    }
+    button.click();
+    var tries = 0;
+    (function next() {
+      if (button.hasAttribute("data-copied")) {
+        done(true, "copied");
+      } else if (tries++ < 30) {
+        window.setTimeout(next, 100);
+      } else {
+        done(false, "no answer");
+      }
+    }());
+  }
+
   function inspect() {
     attempts += 1;
     var ready = document.documentElement.dataset.renderState === "ready";
@@ -1651,8 +1676,15 @@ void LinuxApp::StartSmokeProbe() {
               return;
             }
             codeWorks(function (codeOk, codeState) {
-              window.webkit.messageHandlers.leanmark.postMessage(
-                codeOk ? "smoke-ok" : "smoke-failed|Code: " + codeState);
+              if (!codeOk) {
+                window.webkit.messageHandlers.leanmark.postMessage(
+                  "smoke-failed|Code: " + codeState);
+                return;
+              }
+              copyCodeWorks(function (copyOk, copyState) {
+                window.webkit.messageHandlers.leanmark.postMessage(
+                  copyOk ? "smoke-ok" : "smoke-failed|Code copy: " + copyState);
+              });
             });
           });
         });

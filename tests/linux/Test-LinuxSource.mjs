@@ -22,6 +22,10 @@ for (const guard of [
   // The app scheme serves KaTeX and highlight.js from the shared core list, or
   // math and code colours fail here.
   /AppAssetContentType[\s\S]*core::LazyAssetContentType\(relativePath\)/,
+  // Code copy goes through the host, which caps the text it accepts.
+  /\\"copyText\\":true/,
+  /StartsWithInsensitive\(message, "copy-text\|"\)[\s\S]*CopyText\(/,
+  /kCopyTextMaxBytes/,
   /webkit_network_session_new_ephemeral/,
   /webkit_web_context_set_cache_model[\s\S]*WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER/,
   /webkit_web_context_register_uri_scheme/,
