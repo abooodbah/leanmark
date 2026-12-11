@@ -7,7 +7,7 @@ Paste each field into Partner Center > your app > Submission > Store listings > 
 - Product name (reserved in Partner Center; the package display name from 0.8.0): LeanMark Markdown Viewer. The exe, window title, Identity Name and package ids stay LeanMark.
 - Publisher display name: Lean Apps Studio
 - Short title (50 characters or fewer): LeanMark: Markdown viewer
-- Version in this pack: 0.11.0 (package version 0.11.0.0)
+- Version in this pack: 0.12.0 (package version 0.12.0.0)
 - File types it opens: Markdown files (.md, .markdown, .mdown, .mkd)
 
 ## Short description
