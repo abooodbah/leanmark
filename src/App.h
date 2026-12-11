@@ -143,6 +143,7 @@ private:
     void HandleWebMessage(ICoreWebView2WebMessageReceivedEventArgs* arguments);
     void HandleLink(const std::wstring& href, OpenMode mode);
     void HandleCopySource(const std::wstring& arguments);
+    void HandleCopyText(std::wstring_view arguments);
 
     // The optional update check (docs/update-check.md).
     void DetectInstallSource();

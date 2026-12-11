@@ -912,8 +912,95 @@ button {
   transform: rotate(45deg);
 }
 
+/* The code copy button draws the same two sheets as the section button, in
+   the code block's top corner. "Copied" sits beside it in its own span. */
+.code-block {
+  position: relative;
+}
+
+.copy-code {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--code-canvas);
+  color: var(--text-secondary);
+  cursor: pointer;
+  opacity: 0;
+  user-select: none;
+  transition: opacity var(--duration-short) var(--ease-standard);
+}
+
+.copy-code::before,
+.copy-code::after {
+  position: absolute;
+  width: 10px;
+  height: 12px;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+  content: "";
+}
+
+.copy-code::before {
+  top: 8px;
+  left: 6px;
+}
+
+.copy-code::after {
+  top: 5px;
+  left: 10px;
+  background: inherit;
+}
+
+.code-block:hover > .copy-code,
+.copy-code:focus-visible,
+.copy-code[data-copied] {
+  opacity: 1;
+}
+
+.copy-code:hover {
+  background: var(--surface-muted);
+  color: var(--text-primary);
+}
+
+.copy-code[data-copied] {
+  color: var(--link);
+}
+
+.copy-code[data-copied]::before {
+  display: none;
+}
+
+.copy-code[data-copied]::after {
+  top: 5px;
+  left: 10px;
+  width: 7px;
+  height: 13px;
+  border-width: 0 2px 2px 0;
+  border-radius: 0;
+  background: transparent;
+  transform: rotate(45deg);
+}
+
+.copy-code-status {
+  position: absolute;
+  top: 12px;
+  right: 44px;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 20px;
+  pointer-events: none;
+  user-select: none;
+}
+
 @media (hover: none) {
-  .copy-section {
+  .copy-section,
+  .copy-code {
     opacity: 0.6;
   }
 
@@ -1848,6 +1935,8 @@ button {
 @media print {
   .chrome,
   .copy-section,
+  .copy-code,
+  .copy-code-status,
   .expand-figure,
   .figure-viewer,
   .zoom-indicator,

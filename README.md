@@ -351,6 +351,8 @@ browser-free renderer, or a claim to the lowest possible RAM use.
 - Syntax colours for fenced code that names a language (36 common languages,
   with bundled highlight.js), in every theme. highlight.js loads only when a
   document has such a block.
+- A copy button on each code block, shown on hover or keyboard focus, that
+  copies the code exactly as written.
 - Lazy, offline Mermaid rendering with strict mode and bounded diagram input.
 - Math between `$...$` (inline) and `$$...$$` (display), typeset offline with
   bundled KaTeX. KaTeX loads only when a document has math. A price such as

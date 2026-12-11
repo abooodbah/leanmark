@@ -29,6 +29,8 @@
         "copy.sectionAsMarkdown": "Section copied as Markdown.",
         "copy.documentAsText": "Document copied as text.",
         "copy.sectionAsText": "Section copied as text.",
+        "code.copy": "Copy code",
+        "code.copied": "Code copied.",
         "copy.failed": "LeanMark could not copy to the clipboard.",
         "settings.buttonLabel": "Settings and keyboard shortcuts",
         "settings.buttonTitle": "Settings and shortcuts (Ctrl+/)",
@@ -164,6 +166,8 @@
         "copy.sectionAsMarkdown": "已将章节复制为 Markdown。",
         "copy.documentAsText": "已将文档复制为纯文本。",
         "copy.sectionAsText": "已将章节复制为纯文本。",
+        "code.copy": "复制代码",
+        "code.copied": "已复制代码。",
         "copy.failed": "LeanMark 无法复制到剪贴板。",
         "settings.buttonLabel": "设置和键盘快捷键",
         "settings.buttonTitle": "设置和快捷键 (Ctrl+/)",
@@ -299,6 +303,8 @@
         "copy.sectionAsMarkdown": "セクションを Markdown としてコピーしました。",
         "copy.documentAsText": "ドキュメントをテキストとしてコピーしました。",
         "copy.sectionAsText": "セクションをテキストとしてコピーしました。",
+        "code.copy": "コードをコピー",
+        "code.copied": "コードをコピーしました。",
         "copy.failed": "LeanMark はクリップボードにコピーできませんでした。",
         "settings.buttonLabel": "設定とキーボード ショートカット",
         "settings.buttonTitle": "設定とショートカット (Ctrl+/)",
@@ -643,6 +649,10 @@
   // Hosts that can read the file answer copy requests with the exact Markdown
   // source. Other hosts fall back to the rendered text.
   var hostCopiesSource = false;
+  // Hosts that write the clipboard for the page's code copy buttons. The
+  // hosts refuse longer text, so the page does not send it.
+  var hostCopiesText = false;
+  var copyTextLimit = 2000000;
   var hostHasTabs = false;
   var tabs = [];
   var activeTabId = 0;
@@ -1144,6 +1154,14 @@
     if (expand && elements.article.contains(expand)) {
       event.preventDefault();
       openViewer(expand.parentElement);
+      return;
+    }
+    var codeCopy = event.target && event.target.closest
+      ? event.target.closest(".copy-code")
+      : null;
+    if (codeCopy && elements.article.contains(codeCopy)) {
+      event.preventDefault();
+      copyCode(codeCopy);
       return;
     }
     var copy = event.target && event.target.closest
@@ -1729,6 +1747,77 @@
     document.documentElement.dataset.codeState = "ready";
   }
 
+  // A copy button on every code block. It shows on hover or keyboard focus,
+  // copies the code's own text (never the colour markup), and says "Copied"
+  // for a moment. The host writes the clipboard, as for section copy; a host
+  // without copy-text leaves it to the page's own clipboard path.
+  function prepareCodeBlocks() {
+    elements.article.querySelectorAll("pre").forEach(function (pre) {
+      var code = pre.querySelector(":scope > code");
+      if (!code || pre.parentElement.classList.contains("code-block")) {
+        return;
+      }
+      var wrapper = document.createElement("div");
+      wrapper.className = "code-block";
+      pre.replaceWith(wrapper);
+      var status = document.createElement("span");
+      status.className = "copy-code-status";
+      status.setAttribute("aria-hidden", "true");
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "copy-code";
+      labelCodeButton(button);
+      wrapper.append(pre, status, button);
+    });
+  }
+
+  function labelCodeButton(button) {
+    button.title = t("code.copy");
+    button.setAttribute("aria-label", t("code.copy"));
+  }
+
+  // The visible "Copied" sits beside the button, outside it, so the button
+  // keeps one accessible name and the status is read once by the live region.
+  function confirmCodeCopy(button) {
+    announce(t("code.copied"));
+    if (!button || !button.isConnected) {
+      return;
+    }
+    var status = button.previousElementSibling;
+    button.dataset.copied = "true";
+    status.textContent = t("copy.copied");
+    window.clearTimeout(button._leanmarkTimer);
+    button._leanmarkTimer = window.setTimeout(function () {
+      button.removeAttribute("data-copied");
+      status.textContent = "";
+    }, 1500);
+  }
+
+  function copyCode(button) {
+    var code = button.parentElement.querySelector(":scope > pre > code");
+    if (!code) {
+      return;
+    }
+    // MD4C ends every block with a newline; the copy is the code without it,
+    // as on GitHub.
+    var text = (code.textContent || "").replace(/\n$/, "");
+    if (text.length > copyTextLimit) {
+      showStatus(t("copy.failed"), "error");
+      return;
+    }
+    if (hostCopiesText) {
+      nextCopyRequest += 1;
+      copyRequests.set(nextCopyRequest, { button: button, code: true });
+      post("copy-text|" + nextCopyRequest + "|" + text);
+      return;
+    }
+    writeClipboardText(text).then(function () {
+      confirmCodeCopy(button);
+    }, function () {
+      showStatus(t("copy.failed"), "error");
+    });
+  }
+
   // The keys stay on the figure so a language change can write it again.
   function renderDiagramError(figure, titleKey, detailKey) {
     setExpandable(figure, false);
@@ -1852,6 +1941,7 @@
     prepareFootnotes();
     prepareHeadings();
     prepareDiagrams();
+    prepareCodeBlocks();
     renderMath();
     highlightCode();
     showReader();
@@ -2667,7 +2757,11 @@
       var request = copyRequests.get(Number(data.requestId));
       copyRequests.delete(Number(data.requestId));
       if (request && data.ok === true) {
-        confirmCopy(request.button, request.index);
+        if (request.code) {
+          confirmCodeCopy(request.button);
+        } else {
+          confirmCopy(request.button, request.index);
+        }
       }
     } else if (data.type === "host") {
       // A host that saves a language reports it; the page may already show it
@@ -2681,6 +2775,7 @@
         applyLanguage(interfaceStrings.resolve(languageSetting, systemLanguageTag()));
       }
       hostCopiesSource = data.copySource === true;
+      hostCopiesText = data.copyText === true;
       hostVersion = typeof data.version === "string" ? data.version.slice(0, 20) : "";
       renderVersion();
       receiveUpdateCheck(data);
@@ -3336,6 +3431,7 @@
         text: (button.parentElement.textContent || "").trim()
       }));
     });
+    article.querySelectorAll(".copy-code").forEach(labelCodeButton);
     article.querySelectorAll(".expand-figure").forEach(function (button) {
       var image = button.parentElement.classList.contains("figure-frame-image");
       button.title = t("figure.expand");

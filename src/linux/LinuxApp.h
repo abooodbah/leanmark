@@ -68,6 +68,7 @@ private:
     void HandleMessage(std::string_view message);
     void HandleLink(std::string_view href);
     void CopySource(std::string_view arguments);
+    void CopyText(std::string_view arguments);
     void SendCopyResult(long long requestId, bool ok);
 
     void LoadSettings();
