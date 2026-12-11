@@ -136,9 +136,9 @@ Assert-Match $html 'href="for-it/"' 'The landing page must link the For IT page.
 # sizes are GitHub's byte counts for the v0.11.0 assets in decimal megabytes,
 # rounded to one decimal place.
 foreach ($sizeLabel in @(
-        'Windows ZIP, 1.8 MB',
-        'Linux .deb, 1.6 MB',
-        'Linux AppImage, 2.5 MB',
+        'Windows ZIP, 1.9 MB',
+        'Linux .deb, 1.7 MB',
+        'Linux AppImage, 2.6 MB',
         'macOS preview ZIP, 1.8 MB')) {
     Assert-Equal ([regex]::Matches($html, [regex]::Escape($sizeLabel)).Count) 2 ("Both download button groups must show '{0}'." -f $sizeLabel)
 }
