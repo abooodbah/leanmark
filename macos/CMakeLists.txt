@@ -131,6 +131,10 @@ add_custom_command(TARGET LeanMark POST_BUILD
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different
           "${LEANMARK_REPOSITORY_ROOT}/THIRD_PARTY_NOTICES.md"
           "$<TARGET_FILE_DIR:LeanMark>/../Resources/THIRD_PARTY_NOTICES.md"
+  # The leanmark command the Homebrew cask links onto PATH.
+  COMMAND install -m 755
+          "${CMAKE_CURRENT_LIST_DIR}/leanmark"
+          "$<TARGET_FILE_DIR:LeanMark>/../Resources/leanmark"
   COMMENT "Embedding offline resources and license notices"
   VERBATIM)
 

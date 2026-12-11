@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <shellapi.h>
+#include <winternl.h>
 
 #include <cstdint>
 #include <string>
@@ -169,6 +170,75 @@ bool ForwardDocuments(HWND target, const std::vector<std::wstring>& documents) {
     return payload.empty() || SendPaths(target, payload);
 }
 
+// A Scoop shim waits for the program it starts, and run from PowerShell or
+// cmd it hands over no handles. Scoop puts <name>.shim beside each shim.
+bool ParentIsScoopShim() {
+    using QueryProcess = NTSTATUS(NTAPI*)(HANDLE, PROCESSINFOCLASS, PVOID, ULONG, PULONG);
+    const auto query = reinterpret_cast<QueryProcess>(GetProcAddress(
+        GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess"));
+    PROCESS_BASIC_INFORMATION basic = {};
+    if (query == nullptr ||
+        query(GetCurrentProcess(), ProcessBasicInformation, &basic, sizeof(basic),
+              nullptr) < 0) {
+        return false;
+    }
+    // Reserved3 is the parent's process id (InheritedFromUniqueProcessId).
+    const auto parentId = static_cast<DWORD>(reinterpret_cast<ULONG_PTR>(basic.Reserved3));
+    HANDLE parent = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, parentId);
+    if (parent == nullptr) {
+        return false;
+    }
+    std::wstring image(32768, L'\0');
+    DWORD length = static_cast<DWORD>(image.size());
+    const BOOL queried = QueryFullProcessImageNameW(parent, 0, image.data(), &length);
+    CloseHandle(parent);
+    if (!queried || length < 4 ||
+        CompareStringOrdinal(image.c_str() + length - 4, 4, L".exe", 4, TRUE) != CSTR_EQUAL) {
+        return false;
+    }
+    image.resize(length - 4);
+    image += L".shim";
+    const DWORD attributes = GetFileAttributesW(image.c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES &&
+           (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+// Callers that wait for this process to exit: one that hands over its own
+// standard handles (Git Bash, a script's pipe; a caller reading a pipe also
+// waits until every copy of it is closed), and a Scoop shim. Explorer, cmd
+// and PowerShell pass no handles and do not wait for a windowed program.
+bool CallerWaits() {
+    STARTUPINFOW startup = {};
+    startup.cb = sizeof(startup);
+    GetStartupInfoW(&startup);
+    return (startup.dwFlags & STARTF_USESTDHANDLES) != 0 || ParentIsScoopShim();
+}
+
+// Starts the same command line again as a process of its own, holding none
+// of the caller's handles, so the caller gets its prompt back at once. The
+// copy leaves the caller's job when the job allows it (Node, Scoop and
+// Claude Code end their job's processes when they exit).
+bool RelaunchDetached(const std::wstring& executable, int showCommand) {
+    std::wstring commandLine(GetCommandLineW());
+    STARTUPINFOW startup = {};
+    startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESHOWWINDOW;
+    startup.wShowWindow = static_cast<WORD>(showCommand);
+    for (const DWORD flags : {static_cast<DWORD>(CREATE_BREAKAWAY_FROM_JOB), 0ul}) {
+        PROCESS_INFORMATION process = {};
+        if (CreateProcessW(executable.c_str(), commandLine.data(), nullptr, nullptr,
+                           FALSE, flags | CREATE_NEW_PROCESS_GROUP, nullptr, nullptr,
+                           &startup, &process)) {
+            // The copy should come forward, as this process would have.
+            AllowSetForegroundWindow(process.dwProcessId);
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace
 
 int WINAPI wWinMain(
@@ -194,6 +264,14 @@ int WINAPI wWinMain(
         for (;;) {
             const DWORD wait = WaitForSingleObject(instanceMutex, 0);
             if (wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED) {
+                // No reader is running. A waiting caller gets a copy that
+                // becomes the reader, and this process ends here; the copy
+                // takes the mutex once it is released.
+                if (CallerWaits() && RelaunchDetached(executable, showCommand)) {
+                    ReleaseMutex(instanceMutex);
+                    CloseHandle(instanceMutex);
+                    return 0;
+                }
                 ownsMutex = true;
                 break;
             }

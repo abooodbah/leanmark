@@ -1,5 +1,8 @@
 #include <gtk/gtk.h>
 
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <filesystem>
 #include <system_error>
 #include <iostream>
@@ -131,6 +134,30 @@ void Activate(GtkApplication* application, gpointer data) {
     }
 }
 
+// Gives the caller its prompt back at once: a terminal, `$(...)` or an AI
+// agent's shell waits for this process and for every copy of its output.
+// The reader goes on in a new session with its standard streams on
+// /dev/null. Without a fork it simply stays in the foreground.
+void DetachFromCaller() {
+    const pid_t child = fork();
+    if (child < 0) {
+        return;
+    }
+    if (child > 0) {
+        _exit(0);
+    }
+    setsid();
+    const int null = open("/dev/null", O_RDWR);
+    if (null >= 0) {
+        dup2(null, STDIN_FILENO);
+        dup2(null, STDOUT_FILENO);
+        dup2(null, STDERR_FILENO);
+        if (null > STDERR_FILENO) {
+            close(null);
+        }
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -145,6 +172,16 @@ int main(int argc, char** argv) {
             << "Usage: leanmark [--] [MARKDOWN ...]\n"
             << "       leanmark --smoke-test MARKDOWN\n";
         return 0;
+    }
+
+    // A smoke test and the update check's test hooks report to their caller
+    // on its pipe, and an AppImage's files are mounted only while the
+    // process it started is running.
+    const bool testLaunch = state.smokeTest || state.update.endpoint ||
+                            state.update.now || state.update.store ||
+                            g_getenv("LEANMARK_TEST_SCRIPT") != nullptr;
+    if (!testLaunch && g_getenv("APPIMAGE") == nullptr) {
+        DetachFromCaller();
     }
 
     auto* application = gtk_application_new(
