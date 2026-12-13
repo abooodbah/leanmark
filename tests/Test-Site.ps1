@@ -198,6 +198,28 @@ Assert-NotMatch $mermaidHtml '(?i)javascript\s*:' 'The Mermaid page must not con
 Assert-NotMatch $mermaidHtml '(?i)aggregateRating' 'The Mermaid page must not carry ratings.'
 Write-TestPass 'Mermaid page metadata, landmarks, and cited comparison'
 
+# The comparison page: why to read in LeanMark rather than in an editor. Prices
+# and download sizes carry the date they were checked.
+$compareRelative = 'leanmark-vs-typora-obsidian-vs-code/index.html'
+$comparePath = Join-Path $resolvedSite $compareRelative
+Assert-True (Test-Path -LiteralPath $comparePath -PathType Leaf) "Comparison page is missing: $compareRelative"
+$compareHtml = Read-TextFile $comparePath
+Assert-Match $html 'href="leanmark-vs-typora-obsidian-vs-code/"' 'The landing page must link the comparison page.'
+Assert-Match $compareHtml '<html\s+lang="en">' 'The comparison page language must be explicit.'
+Assert-Equal ([regex]::Matches($compareHtml, '(?is)<h1(?:\s|>)').Count) 1 'The comparison page must have exactly one H1.'
+Assert-Match $compareHtml '<title>LeanMark vs Typora, Obsidian and VS Code[^<]*</title>' 'The comparison page title must name the programs.'
+Assert-Match $compareHtml '<meta\s+name="description"\s+content="[^"]{50,}"' 'The comparison page needs its own description.'
+Assert-Match $compareHtml '<link\s+rel="canonical"\s+href="https://abooodbah\.github\.io/leanmark/leanmark-vs-typora-obsidian-vs-code/"' 'The comparison page canonical URL is missing or inconsistent.'
+Assert-Match $compareHtml '<link\s+rel="stylesheet"\s+href="\.\./styles\.css">' 'The comparison page must use the site stylesheet.'
+Assert-Match $compareHtml '<a\s+class="skip-link"\s+href="#main-content">' 'The comparison page needs the skip link.'
+Assert-Match $compareHtml '<main\s+id="main-content">' 'The comparison page needs a main landmark.'
+Assert-Match $compareHtml '<caption>[^<]*checked on \d{1,2} [A-Z][a-z]+ \d{4}\.</caption>' 'Prices and sizes must carry the date they were checked.'
+Assert-NotMatch $compareHtml '(?i)\bnative\b' 'LeanMark uses the system web view; the comparison page must not call it native.'
+Assert-NotMatch $compareHtml '(?is)<script' 'The comparison page must not contain a script.'
+Assert-NotMatch $compareHtml '(?i)aggregateRating' 'The comparison page must not carry ratings.'
+Assert-NotMatch $compareHtml ([char]0x2014) 'The comparison page must not contain an em dash.'
+Write-TestPass 'comparison page metadata, landmarks, and dated facts'
+
 # The For IT page: deployment facts, each taken from the repository's code or
 # docs. These are the facts an administrator acts on, so each one is pinned.
 $itRelative = 'for-it/index.html'
@@ -251,6 +273,7 @@ foreach ($page in @(
         @{ Html = $html; Directory = $resolvedSite },
         @{ Html = $taskHtml; Directory = (Split-Path -Parent $taskPath) },
         @{ Html = $mermaidHtml; Directory = (Split-Path -Parent $mermaidPath) },
+        @{ Html = $compareHtml; Directory = (Split-Path -Parent $comparePath) },
         @{ Html = $itHtml; Directory = (Split-Path -Parent $itPath) })) {
     $references = [regex]::Matches($page.Html, '(?is)(?:href|src)\s*=\s*"([^"]+)"')
     foreach ($reference in $references) {
@@ -304,6 +327,7 @@ foreach ($loc in @(
         'https://abooodbah.github.io/leanmark/',
         'https://abooodbah.github.io/leanmark/open-md-files-on-windows/',
         'https://abooodbah.github.io/leanmark/view-mermaid-diagrams-offline/',
+        'https://abooodbah.github.io/leanmark/leanmark-vs-typora-obsidian-vs-code/',
         'https://abooodbah.github.io/leanmark/for-it/')) {
     Assert-True ($sitemapLocs -contains $loc) "sitemap.xml must list $loc"
 }
