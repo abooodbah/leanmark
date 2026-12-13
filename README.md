@@ -16,6 +16,10 @@ Mermaid diagrams and math formulas render offline too. LeanMark uses the system 
 
 *Claude Code writes PLAN.md on the left and ticks each box as it finishes a step. LeanMark reloads the file on the right. Pauses are shortened. The edits play at the speed they happened.*
 
+<a href="https://www.youtube.com/watch?v=VV7cqv7ZTYg"><img src="site/assets/leanmark-video.jpg" width="480" alt="Watch the one-minute video: read the Markdown files Claude and ChatGPT write"></a>
+
+[Watch the one-minute video: read the Markdown files Claude and ChatGPT write](https://www.youtube.com/watch?v=VV7cqv7ZTYg)
+
 ![LeanMark showing a Mermaid flowchart and a table, with two documents open as tabs](docs/images/leanmark-mermaid.png)
 
 *A Mermaid flowchart and a GFM table rendered offline, with a second document
