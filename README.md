@@ -8,7 +8,7 @@ Mermaid diagrams and math formulas render offline too. LeanMark uses the system 
 
 [简体中文](#简体中文) · [日本語](#日本語) · [Website](https://abooodbah.github.io/leanmark/) · [Microsoft Store](https://apps.microsoft.com/detail/9MSS4WKJ22ZV) · `winget install abooodbah.LeanMark` · `choco install leanmark` · [All Lean apps](https://abooodbah.github.io/)
 
-[![winget version](https://img.shields.io/winget/v/abooodbah.LeanMark?label=winget)](https://github.com/microsoft/winget-pkgs/tree/master/manifests/a/abooodbah/LeanMark) [![Microsoft Store](https://img.shields.io/badge/Microsoft%20Store-9MSS4WKJ22ZV-0078d4)](https://apps.microsoft.com/detail/9MSS4WKJ22ZV) [![License: MIT](https://img.shields.io/github/license/abooodbah/leanmark)](LICENSE) [![GitHub release downloads](https://img.shields.io/github/downloads/abooodbah/leanmark/total)](https://github.com/abooodbah/leanmark/releases)
+[![Android: join the test](https://img.shields.io/badge/Android-join%20the%20test-1a7f37?logo=android&logoColor=white)](#android-closed-test) [![winget version](https://img.shields.io/winget/v/abooodbah.LeanMark?label=winget)](https://github.com/microsoft/winget-pkgs/tree/master/manifests/a/abooodbah/LeanMark) [![Microsoft Store](https://img.shields.io/badge/Microsoft%20Store-9MSS4WKJ22ZV-0078d4)](https://apps.microsoft.com/detail/9MSS4WKJ22ZV) [![License: MIT](https://img.shields.io/github/license/abooodbah/leanmark)](LICENSE) [![GitHub release downloads](https://img.shields.io/github/downloads/abooodbah/leanmark/total)](https://github.com/abooodbah/leanmark/releases)
 
 <a href="https://apps.microsoft.com/detail/9MSS4WKJ22ZV"><img src="site/assets/microsoft-store-badge.svg" width="201" height="55" alt="Download LeanMark from the Microsoft Store"></a> <a href="https://alternativeto.net/software/leanmark/about/?utm_source=badge&utm_medium=referral"><img src="site/assets/alternativeto-badge.svg" width="171" height="55" alt="LeanMark is listed on AlternativeTo"></a>
 
@@ -193,7 +193,8 @@ in a feed reader.
 ### Android (closed test)
 
 LeanMark for Android is in a closed test on Google Play before its public release.
-To try it:
+Google requires at least 12 testers for 14 days in a row before the app can be
+released, so every tester helps. To join:
 
 1. Join the [Lean Apps testers group](https://groups.google.com/g/lean-apps-testers) with the Google account you use
    on your phone.
