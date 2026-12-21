@@ -133,7 +133,7 @@ Assert-Match $html 'href="view-mermaid-diagrams-offline/"' 'The landing page mus
 Assert-NotMatch $html '(?i)\bnative hosts\b' 'LeanMark uses the system web view; the hero must not call it native.'
 Assert-Match $html 'href="for-it/"' 'The landing page must link the For IT page.'
 # The download size of each package, beside both download button groups. The
-# sizes are GitHub's byte counts for the v0.11.0 assets in decimal megabytes,
+# sizes are GitHub's byte counts for the v0.13.0 assets in decimal megabytes,
 # rounded to one decimal place.
 foreach ($sizeLabel in @(
         'Windows ZIP, 1.9 MB',
