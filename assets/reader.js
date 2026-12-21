@@ -2,7 +2,7 @@
   "use strict";
 
   // BEGIN interface strings
-  // The interface in English, Simplified Chinese and Japanese. English is the
+  // The interface in English, Simplified Chinese, Japanese and Russian. English is the
   // fallback for any key another table lacks. reader.html starts in English
   // and marks each string with data-i18n (text) or data-i18n-<attribute>. Keys stay
   // ASCII; {name} placeholders are filled by text(). tests/Test-Localization.mjs
@@ -419,6 +419,143 @@
         "key.leftArrow": "左矢印キー",
         "key.arrows": "矢印キー",
         "key.tabNumbers": "Ctrl+1 から Ctrl+8"
+      },
+      ru: {
+        "app.currentDocument": "Текущий документ",
+        "app.tagline": "Лёгкая программа для чтения Markdown",
+        "app.couldNotOpen": "Не удалось открыть этот документ",
+        "toolbar.label": "Элементы управления просмотром",
+        "find.label": "Поиск в документе",
+        "find.placeholder": "Найти",
+        "find.pressEnter": "Нажмите Enter",
+        "copy.button": "Копировать",
+        "copy.copied": "Скопировано",
+        "copy.documentTitle": "Копировать весь документ (Ctrl+Shift+C)",
+        "copy.documentKeys": "Копировать весь документ ({keys})",
+        "copy.documentMarkdownKeys": "Копировать весь документ как Markdown ({keys})",
+        "copy.section": "Копировать этот раздел",
+        "copy.sectionMarkdown": "Копировать этот раздел как Markdown",
+        "copy.sectionLabel": "Копировать раздел: {text}",
+        "copy.documentAsMarkdown": "Документ скопирован как Markdown.",
+        "copy.sectionAsMarkdown": "Раздел скопирован как Markdown.",
+        "copy.documentAsText": "Документ скопирован как текст.",
+        "copy.sectionAsText": "Раздел скопирован как текст.",
+        "code.copy": "Копировать код",
+        "code.copied": "Код скопирован.",
+        "copy.failed": "LeanMark не смог скопировать в буфер обмена.",
+        "settings.buttonLabel": "Настройки и сочетания клавиш",
+        "settings.buttonTitle": "Настройки и сочетания клавиш (Ctrl+/)",
+        "settings.buttonKeys": "Настройки и сочетания клавиш ({keys})",
+        "settings.title": "Настройки",
+        "settings.close": "Закрыть настройки",
+        "settings.theme": "Тема",
+        "settings.textWidth": "Ширина текста",
+        "settings.language": "Язык",
+        "settings.shortcuts": "Сочетания клавиш",
+        "settings.updates": "Обновления",
+        "settings.updateCheck": "Проверять наличие новой версии раз в день",
+        "settings.updateNote": "LeanMark запрашивает у GitHub (api.github.com) номер последнего выпуска. GitHub видит ваш IP-адрес. По умолчанию выключено.",
+        "settings.version": "LeanMark {version}",
+        "update.label": "Новая версия",
+        "update.available": "Доступна версия {version}.",
+        "update.open": "Открыть страницу выпуска",
+        "update.commandLabel": "Для обновления выполните:",
+        "update.commandNote": "В менеджере пакетов новой версии может ещё не быть.",
+        "update.dismiss": "Закрыть",
+        "language.system": "Как в системе",
+        "theme.system": "Системная",
+        "theme.light": "Светлая",
+        "theme.dark": "Тёмная",
+        "theme.dim": "Приглушённая",
+        "theme.dusk": "Сумерки",
+        "theme.systemShown": "Системная ({theme})",
+        "theme.buttonLabel": "Тема: {theme}. Нажмите, чтобы сменить тему.",
+        "theme.buttonTitle": "Тема: {theme} ({keys})",
+        "width.narrow": "Узкая",
+        "width.wide": "Широкая",
+        "width.full": "Во всю ширину",
+        "width.fullWindow": "На всё окно",
+        "width.indicator": "Ширина текста: {width}",
+        "open.button": "Открыть",
+        "open.markdownFile": "Открыть файл Markdown",
+        "tabs.label": "Открытые документы",
+        "tabs.close": "Закрыть (Ctrl+W)",
+        "tabs.closeName": "Закрыть {name}",
+        "progress.label": "Ход чтения",
+        "outline.label": "Структура документа",
+        "outline.title": "На этой странице",
+        "state.emptyTitle": "Читайте Markdown без редактора.",
+        "state.emptyMessage": "Откройте локальный файл Markdown, чтобы начать. Диаграммы строятся только на этом компьютере.",
+        "state.emptyMessageShort": "Откройте локальный файл Markdown, чтобы начать.",
+        "state.errorTitle": "Не удалось открыть этот документ.",
+        "state.errorMessage": "Проверьте файл и повторите попытку.",
+        "doc.untitled": "Без названия",
+        "doc.watching": "{size} · Отслеживание изменений",
+        "image.alt": "Изображение",
+        "image.unavailable": "Изображение недоступно: {alt}",
+        "image.remoteBlocked": "Внешнее изображение заблокировано: {alt}",
+        "image.invalidPath": "Неверный путь к изображению: {alt}",
+        "figure.expand": "Развернуть",
+        "figure.expandImage": "Развернуть изображение",
+        "figure.expandDiagram": "Развернуть диаграмму",
+        "table.scrollable": "Прокручиваемая таблица",
+        "diagram.label": "Диаграмма Mermaid",
+        "diagram.limitTitle": "Достигнут предел числа диаграмм",
+        "diagram.limitDetail": "LeanMark строит не более 50 диаграмм в одном документе.",
+        "diagram.tooLargeTitle": "Диаграмма слишком велика",
+        "diagram.tooLargeDetail": "Исходный код Mermaid превышает предел LeanMark для диаграммы: 100 KB.",
+        "diagram.failedTitle": "Не удалось построить диаграмму",
+        "diagram.failedDetail": "Проверьте синтаксис Mermaid в этом блоке кода.",
+        "diagram.unavailableTitle": "Диаграммы недоступны",
+        "diagram.unavailableDetail": "LeanMark не смог загрузить встроенное средство построения диаграмм Mermaid.",
+        "viewer.diagram": "Диаграмма",
+        "viewer.zoomOutTitle": "Уменьшить (−)",
+        "viewer.zoomInTitle": "Увеличить (+)",
+        "viewer.fit": "Вписать",
+        "viewer.fitTitle": "Вписать в окно (0)",
+        "viewer.actualTitle": "Реальный размер (1)",
+        "viewer.stageLabel": "Стрелки перемещают изображение, плюс и минус меняют масштаб, Esc закрывает.",
+        "viewer.fitted": "Вписано в окно",
+        "viewer.actual": "Реальный размер",
+        "zoom.label": "Масштаб",
+        "zoom.in": "Увеличить",
+        "zoom.out": "Уменьшить",
+        "zoom.reset": "Сбросить",
+        "zoom.level": "Масштаб {level}",
+        "close.label": "Закрыть",
+        "close.escTitle": "Закрыть (Esc)",
+        "group.reader": "Просмотр",
+        "group.settings": "Панель настроек",
+        "group.tabs": "Вкладки",
+        "group.find": "Поле поиска",
+        "group.tabStrip": "Полоса вкладок",
+        "group.figure": "Развёрнутое изображение",
+        "group.menu": "Меню",
+        "shortcut.find": "Найти в документе",
+        "shortcut.nextMatch": "Следующее совпадение",
+        "shortcut.previousMatch": "Предыдущее совпадение",
+        "shortcut.reload": "Перезагрузить документ",
+        "shortcut.theme": "Сменить тему",
+        "shortcut.width": "Изменить ширину текста",
+        "shortcut.copy": "Копировать весь документ",
+        "shortcut.settings": "Настройки и сочетания клавиш",
+        "shortcut.closeSettings": "Закрыть панель настроек",
+        "shortcut.nextTab": "Следующая вкладка",
+        "shortcut.previousTab": "Предыдущая вкладка",
+        "shortcut.closeTab": "Закрыть вкладку",
+        "shortcut.tabByPosition": "Перейти на вкладку по номеру",
+        "shortcut.lastTab": "Перейти на последнюю вкладку",
+        "shortcut.clearSearch": "Очистить поиск",
+        "shortcut.firstTab": "Первая вкладка",
+        "shortcut.finalTab": "Последняя вкладка",
+        "shortcut.closeFigure": "Закрыть изображение",
+        "shortcut.fitWindow": "Вписать в окно",
+        "shortcut.pan": "Перемещение, быстрее с Shift",
+        "shortcut.moveControls": "Переход между элементами управления",
+        "key.rightArrow": "Стрелка вправо",
+        "key.leftArrow": "Стрелка влево",
+        "key.arrows": "Стрелки",
+        "key.tabNumbers": "от Ctrl+1 до Ctrl+8"
       }
     };
 
@@ -486,20 +623,54 @@
         "That section is no longer in the file.": "そのセクションはファイル内にもうありません。",
         "That heading has no text to locate it by.": "その見出しには、位置を特定するためのテキストがありません。",
         "The end of that section could not be located.": "そのセクションの終わりを特定できませんでした。"
+      },
+      ru: {
+        "LeanMark only reloads Markdown files.": "LeanMark перезагружает только файлы Markdown.",
+        "LeanMark opens .md, .markdown, .mdown, and .mkd files.": "LeanMark открывает файлы .md, .markdown, .mdown и .mkd.",
+        "The file is still changing or cannot be read. Keeping the last complete view and trying again.": "Файл ещё изменяется или недоступен для чтения. Остаётся последняя полная версия, чтение будет повторено.",
+        "Windows could not open the file picker.": "Windows не удалось открыть окно выбора файла.",
+        "The file was moved or deleted. The last complete view is still shown.": "Файл перемещён или удалён. Показана последняя полная версия.",
+        "Windows could not open that link.": "Windows не удалось открыть эту ссылку.",
+        "That local link is not a valid UTF-8 path.": "Эта локальная ссылка не является допустимым путём в UTF-8.",
+        "Absolute local links are blocked for safety.": "Из соображений безопасности абсолютные локальные ссылки заблокированы.",
+        "LeanMark opens local Markdown links only. Images still display inside the document.": "LeanMark открывает только ссылки на локальные файлы Markdown. Изображения по-прежнему отображаются в документе.",
+        "That linked Markdown file could not be found.": "Файл Markdown, на который ведёт ссылка, не найден.",
+        "Open a document before copying.": "Откройте документ, прежде чем копировать.",
+        "The file was moved or deleted, so there is nothing to copy.": "Файл перемещён или удалён, копировать нечего.",
+        "The file changed on disk, so LeanMark reloaded it. Copy again to get the current text.": "Файл изменился на диске, поэтому LeanMark перезагрузил его. Скопируйте ещё раз, чтобы получить актуальный текст.",
+        "Windows could not open the clipboard. Try again in a moment.": "Windows не удалось открыть буфер обмена. Повторите попытку чуть позже.",
+        "Windows could not describe the error.": "Windows не удалось описать ошибку.",
+        "LeanMark could not find this file.": "LeanMark не нашёл этот файл.",
+        "That path is a folder, not a Markdown file.": "Этот путь указывает на папку, а не на файл Markdown.",
+        "LeanMark can only read regular Markdown files.": "LeanMark может читать только обычные файлы Markdown.",
+        "LeanMark could not read this file.": "LeanMark не смог прочитать этот файл.",
+        "LeanMark could not measure this file.": "LeanMark не смог определить размер этого файла.",
+        "LeanMark could not finish reading this file.": "LeanMark не смог дочитать этот файл до конца.",
+        "This file is larger than LeanMark's 32 MB safety limit. Open it in an editor if you need to inspect the raw text.": "Этот файл больше предела безопасности LeanMark в 32 MB. Чтобы посмотреть исходный текст, откройте его в редакторе.",
+        "This file is not valid UTF-8. Convert it to UTF-8, then open it again.": "Этот файл не в кодировке UTF-8. Преобразуйте его в UTF-8 и откройте снова.",
+        "This file is not valid UTF-8.": "Этот файл не в кодировке UTF-8.",
+        "LeanMark could not parse this Markdown document.": "LeanMark не смог разобрать этот документ Markdown.",
+        "That section is no longer in the file.": "Этого раздела в файле больше нет.",
+        "That heading has no text to locate it by.": "У этого заголовка нет текста, по которому его можно найти.",
+        "The end of that section could not be located.": "Не удалось найти конец этого раздела."
       }
     };
 
-    var languages = ["en", "zh-CN", "ja"];
+    var languages = ["en", "zh-CN", "ja", "ru"];
 
     function normalizeSetting(setting) {
       return languages.indexOf(setting) >= 0 ? setting : "system";
     }
 
-    // The same rule as SystemInterfaceLanguage in src/core: Japanese tags
-    // pick Japanese, Simplified Chinese tags pick Chinese, and Traditional
-    // Chinese keeps English for now.
+    // The same rule as SystemInterfaceLanguage in src/core: Russian tags pick
+    // Russian (other Cyrillic languages, such as Ukrainian, keep English),
+    // Japanese tags pick Japanese, Simplified Chinese tags pick Chinese, and
+    // Traditional Chinese keeps English for now.
     function systemLanguage(tag) {
       var lower = String(tag || "").split(/[.@]/)[0].replace(/_/g, "-").toLowerCase();
+      if (lower === "ru" || lower.indexOf("ru-") === 0) {
+        return "ru";
+      }
       if (lower === "ja" || lower.indexOf("ja-") === 0) {
         return "ja";
       }
@@ -691,7 +862,7 @@
   var viewerLevels = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8];
   var viewerPadding = 24;
   var viewerState = null;
-  // The interface language, "en", "zh-CN" or "ja". The Windows host names it in the
+  // The interface language, "en", "zh-CN", "ja" or "ru". The Windows host names it in the
   // page address so the first paint is already in it; other hosts leave it to
   // the browser's language. A host that saves a choice reports it with the
   // system language, which shows the Language group in the settings panel.

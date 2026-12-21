@@ -3666,6 +3666,12 @@ async function run() {
       }())`);
       check(clipped.length === 0, "no Russian text is clipped in the settings panel or the toolbar " +
         JSON.stringify(clipped));
+      const rows = await client.evaluate(`Array.from(document.querySelectorAll(".shortcut-row")).filter(
+        function (row) { return row.scrollWidth > row.clientWidth + 1; }).map(function (row) {
+        return row.textContent; })`);
+      check(rows.length === 0 && await client.evaluate(
+        "document.getElementById('settingsPanel').scrollWidth <= document.getElementById('settingsPanel').clientWidth + 1"),
+        "no Russian shortcut row is wider than the settings panel " + JSON.stringify(rows));
     }
     if (process.platform === "win32") {
       const { root } = await client.send("DOM.getDocument", { depth: 0 });
