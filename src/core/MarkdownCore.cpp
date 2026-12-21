@@ -784,7 +784,8 @@ bool EqualsIgnoringAsciiCase(std::string_view left, std::string_view right) {
 LanguageSetting ParseLanguageSetting(std::string_view name) {
     constexpr LanguageSetting kSettings[] = {
         LanguageSetting::System, LanguageSetting::English,
-        LanguageSetting::ChineseSimplified, LanguageSetting::Japanese};
+        LanguageSetting::ChineseSimplified, LanguageSetting::Japanese,
+        LanguageSetting::Russian};
     for (const LanguageSetting setting : kSettings) {
         if (EqualsIgnoringAsciiCase(name, LanguageSettingName(setting))) {
             return setting;
@@ -801,6 +802,8 @@ const char* LanguageSettingName(LanguageSetting setting) {
             return "zh-CN";
         case LanguageSetting::Japanese:
             return "ja";
+        case LanguageSetting::Russian:
+            return "ru";
         default:
             return "system";
     }
@@ -819,6 +822,9 @@ const char* SystemInterfaceLanguage(std::string_view tag) {
                         : value >= 'A' && value <= 'Z'
                             ? static_cast<char>(value - 'A' + 'a')
                             : value);
+    }
+    if (lower == "ru" || lower.rfind("ru-", 0) == 0) {
+        return "ru";
     }
     if (lower == "ja" || lower.rfind("ja-", 0) == 0) {
         return "ja";
@@ -851,6 +857,8 @@ const char* ResolveInterfaceLanguage(
             return "zh-CN";
         case LanguageSetting::Japanese:
             return "ja";
+        case LanguageSetting::Russian:
+            return "ru";
         default:
             return SystemInterfaceLanguage(systemTag);
     }

@@ -3,7 +3,7 @@
 // in it apart from product and key names, a missing key falls back to
 // English, the language follows the system unless the reader picked one,
 // every visible string in reader.html and every message the Windows host
-// sends has a translation, and the host's own dialog strings come in pairs.
+// sends has a translation, and the host's own dialog strings come in sets.
 //
 //   node tests/Test-Localization.mjs
 
@@ -50,6 +50,7 @@ const hasChinese = (text) => /[一-鿿]/.test(text);
 // never has.
 const hasJapanese = (text) => /[\u3040-\u30ff一-鿿]/.test(text);
 const hasKana = (text) => /[\u3040-\u30ff]/.test(text);
+const hasCyrillic = (text) => /[\u0400-\u04ff]/.test(text);
 const placeholders = (text) =>
   (String(text).match(/\{[a-zA-Z]+\}/g) || []).sort().join(" ");
 
@@ -135,40 +136,92 @@ check(kanaShare > 0.6,
 check(strings.text("ja", anyKeyFor()) === (japanese || {})[anyKeyFor()],
   "a key gives the Japanese string when Japanese is chosen");
 
+// 2d. The Russian table: the same keys and placeholders, every string in
+// Cyrillic, nothing left in English, and no Chinese or Japanese in it. The
+// app counts nothing in words, so no string needs a plural form: the find
+// count is "2/9" and a size is "12 KB".
+const russian = strings.tables.ru;
+check(!!russian, "there is a Russian table");
+const missingInRussian = Object.keys(english).filter((key) => !russian || !(key in russian));
+const extraInRussian = russian ? Object.keys(russian).filter((key) => !(key in english)) : [];
+check(missingInRussian.length === 0 && extraInRussian.length === 0,
+  "the Russian table has exactly the English keys" +
+  (missingInRussian.length ? " (missing: " + missingInRussian.join(", ") + ")" : "") +
+  (extraInRussian.length ? " (extra: " + extraInRussian.join(", ") + ")" : ""));
+const russianDrift = Object.keys(english).filter((key) =>
+  russian && key in russian && placeholders(english[key]) !== placeholders(russian[key]));
+check(russianDrift.length === 0,
+  "each Russian string keeps the placeholders of its English one" +
+  (russianDrift.length ? " (" + russianDrift.join(", ") + ")" : ""));
+const emptyRussian = russian ? Object.keys(russian).filter((key) => String(russian[key]).trim() === "") : ["(no table)"];
+check(emptyRussian.length === 0, "no Russian string is empty" +
+  (emptyRussian.length ? " (" + emptyRussian.join(", ") + ")" : ""));
+const untranslatedRussian = russian ? Object.keys(russian).filter((key) => !SAME_TEXT_KEYS.has(key) && (
+  leftoverEnglish(russian[key]) !== "" || !hasCyrillic(russian[key]) ||
+  russian[key] === english[key])) : ["(no table)"];
+check(untranslatedRussian.length === 0,
+  "every Russian string has Cyrillic and no English, apart from product and key names" +
+  (untranslatedRussian.length
+    ? " (" + untranslatedRussian.map((key) => key + ": " + (russian || {})[key]).join("; ") + ")"
+    : ""));
+const foreignInRussian = russian
+  ? Object.keys(russian).filter((key) => /[\u3040-\u30ff\u4e00-\u9fff]/.test(russian[key])) : [];
+check(foreignInRussian.length === 0, "no Russian string has Chinese or Japanese characters" +
+  (foreignInRussian.length ? " (" + foreignInRussian.join(", ") + ")" : ""));
+const otherCyrillic = ["zh-CN", "ja"].filter((name) =>
+  Object.values(strings.tables[name]).some(hasCyrillic));
+check(otherCyrillic.length === 0, "the Chinese and Japanese tables have no Cyrillic");
+check(Object.values(english).every((text) => !/\{(count|n|number)\}/.test(text)),
+  "no English string counts things, so Russian needs no plural forms");
+check(russian && russian["key.tabNumbers"] === "от Ctrl+1 до Ctrl+8",
+  "the tab range is a phrase, not a bare Ctrl+1 – Ctrl+8");
+check(russian && strings.text("ru", "update.available", { version: "0.13.0" }) ===
+  "Доступна версия 0.13.0." && strings.text("ru", "settings.version", { version: "0.13.0" }) ===
+  "LeanMark 0.13.0" && strings.text("ru", "doc.watching", { size: "12 KB" }).indexOf("12 KB") === 0,
+  "Russian strings fill in the version and the size");
+check(strings.text("ru", anyKeyFor()) === (russian || {})[anyKeyFor()],
+  "a key gives the Russian string when Russian is chosen");
+
 // 2c. The version line and the optional update check (docs/update-check.md):
 // the same wording as LeanDoc's, in all three languages. The version line
 // is the product name and the version only, the same in every language.
 const sameTextDrift = [...SAME_TEXT_KEYS].filter((key) =>
   !(key in english) || chinese[key] !== english[key] || (japanese || {})[key] !== english[key] ||
+  (russian || {})[key] !== english[key] ||
   leftoverEnglish(english[key]) !== "");
 check(sameTextDrift.length === 0,
   "the version line is the product name and the version in every language" +
   (sameTextDrift.length ? " (" + sameTextDrift.join(", ") + ")" : ""));
 const UPDATE_WORDING = {
-  "settings.updates": ["Updates", "更新", "更新"],
+  "settings.updates": ["Updates", "更新", "更新", "Обновления"],
   "settings.updateCheck": ["Check for a new version once a day", "每天检查一次是否有新版本",
-    "新しいバージョンを 1 日に 1 回確認する"],
+    "新しいバージョンを 1 日に 1 回確認する",
+    "Проверять наличие новой версии раз в день"],
   "settings.updateNote": [
     "LeanMark asks GitHub (api.github.com) for the number of its latest release. GitHub sees your IP address. Off unless you turn it on.",
     "LeanMark 会向 GitHub（api.github.com）查询最新发布的版本号。GitHub 会看到你的 IP 地址。除非你打开此选项，否则不会检查。",
-    "LeanMark は GitHub（api.github.com）に最新リリースのバージョン番号を問い合わせます。GitHub にはあなたの IP アドレスが伝わります。オンにしない限り確認しません。"],
-  "settings.version": ["LeanMark {version}", "LeanMark {version}", "LeanMark {version}"],
-  "update.label": ["New version", "新版本", "新しいバージョン"],
+    "LeanMark は GitHub（api.github.com）に最新リリースのバージョン番号を問い合わせます。GitHub にはあなたの IP アドレスが伝わります。オンにしない限り確認しません。",
+    "LeanMark запрашивает у GitHub (api.github.com) номер последнего выпуска. GitHub видит ваш IP-адрес. По умолчанию выключено."],
+  "settings.version": ["LeanMark {version}", "LeanMark {version}", "LeanMark {version}", "LeanMark {version}"],
+  "update.label": ["New version", "新版本", "新しいバージョン", "Новая версия"],
   "update.available": ["Version {version} is available.", "版本 {version} 已发布。",
-    "バージョン {version} が公開されています。"],
-  "update.open": ["Open the release page", "打开发布页面", "リリース ページを開く"],
-  "update.commandLabel": ["To update, run:", "要更新，请运行：", "更新するには、次を実行します:"],
+    "バージョン {version} が公開されています。", "Доступна версия {version}."],
+  "update.open": ["Open the release page", "打开发布页面", "リリース ページを開く",
+    "Открыть страницу выпуска"],
+  "update.commandLabel": ["To update, run:", "要更新，请运行：", "更新するには、次を実行します:", "Для обновления выполните:"],
   "update.commandNote": ["The package manager may not have the new version yet.",
     "包管理器中可能还没有新版本。",
-    "パッケージ マネージャーにはまだ新しいバージョンがない場合があります。"],
-  "update.dismiss": ["Dismiss", "关闭", "閉じる"],
+    "パッケージ マネージャーにはまだ新しいバージョンがない場合があります。",
+    "В менеджере пакетов новой версии может ещё не быть."],
+  "update.dismiss": ["Dismiss", "关闭", "閉じる", "Закрыть"],
 };
 const wordingDrift = Object.keys(UPDATE_WORDING).filter((key) => {
-  const [en, zh, ja] = UPDATE_WORDING[key];
-  return english[key] !== en || chinese[key] !== zh || (japanese || {})[key] !== ja;
+  const [en, zh, ja, ru] = UPDATE_WORDING[key];
+  return english[key] !== en || chinese[key] !== zh || (japanese || {})[key] !== ja ||
+    (russian || {})[key] !== ru;
 });
 check(wordingDrift.length === 0,
-  "the update check's strings have the agreed wording in English, Chinese and Japanese" +
+  "the update check's strings have the agreed wording in English, Chinese, Japanese and Russian" +
   (wordingDrift.length ? " (" + wordingDrift.join(", ") + ")" : ""));
 check(strings.text("ja", "update.available", { version: "0.10.0" }) ===
   "バージョン 0.10.0 が公開されています。" &&
@@ -223,6 +276,20 @@ check(resolve("zh-CN", "en-US") === "zh-CN",
 check(resolve("ja", "en-US") === "ja" && resolve("en", "ja-JP") === "en",
   "choosing Japanese or English overrides the system");
 check(strings.languages.indexOf("ja") >= 0, "Japanese is one of the interface languages");
+["ru", "ru-RU", "RU-ru", "ru_RU.UTF-8", "ru_RU", "ru-UA", "ru-Cyrl-RU"].forEach((tag) => {
+  check(resolve("system", tag) === "ru",
+    "a " + tag + " system language picks Russian");
+});
+["uk-UA", "uk", "be-BY", "bg-BG", "kk-KZ", "rus", "ruz", "ru x", "run"].forEach((tag) => {
+  check(resolve("system", tag) === "en",
+    "a '" + tag + "' system language is not Russian and picks English");
+});
+check(resolve("ru", "en-US") === "ru" && resolve("en", "ru-RU") === "en" &&
+  resolve("ru", "ja-JP") === "ru" && resolve("ja", "ru-RU") === "ja",
+  "choosing Russian or another language overrides the system");
+check(strings.languages.join() === "en,zh-CN,ja,ru" && strings.normalizeSetting("ru") === "ru" &&
+  strings.normalizeSetting("RU") === "system",
+  "Russian is the fourth interface language, saved as ru");
 check(resolve("fr", "zh-CN") === "zh-CN" && resolve(undefined, "en-US") === "en",
   "an unknown or missing setting follows the system");
 
@@ -231,7 +298,7 @@ check(resolve("fr", "zh-CN") === "zh-CN" && resolve(undefined, "en-US") === "en"
 const html = read("assets/reader.html");
 const body = html.slice(html.indexOf("<body"));
 const withoutSvg = body.replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<!--[\s\S]*?-->/g, "");
-const SAME_IN_EVERY_LANGUAGE = new Set(["LeanMark", "LM", "100%", "1:1", "English", "简体中文", "日本語"]);
+const SAME_IN_EVERY_LANGUAGE = new Set(["LeanMark", "LM", "100%", "1:1", "English", "简体中文", "日本語", "Русский"]);
 const collapse = (text) => text.replace(/\s+/g, " ").trim();
 const tagPattern = /<([a-z0-9]+)((?:\s+[a-z0-9-]+(?:="[^"]*")?)*)\s*(\/?)>|<\/([a-z0-9]+)>|([^<]+)/gi;
 const stack = [];
@@ -338,28 +405,39 @@ const untranslatedJapaneseHost = hostMessages.filter((message) => {
 check(untranslatedJapaneseHost.length === 0,
   "every message the Windows host sends has a Japanese translation" +
   (untranslatedJapaneseHost.length ? " (" + untranslatedJapaneseHost.join("; ") + ")" : ""));
+const untranslatedRussianHost = hostMessages.filter((message) => {
+  const sample = message.endsWith(" ") ? message + WINDOWS_DETAIL : message;
+  const translated = strings.hostText("ru", sample);
+  const own = message.endsWith(" ") ? translated.slice(0, -WINDOWS_DETAIL.length) : translated;
+  return translated === sample || !hasCyrillic(own) || leftoverEnglish(own) !== "" ||
+    (message.endsWith(" ") && !translated.endsWith(WINDOWS_DETAIL));
+});
+check(untranslatedRussianHost.length === 0,
+  "every message the Windows host sends has a Russian translation" +
+  (untranslatedRussianHost.length ? " (" + untranslatedRussianHost.join("; ") + ")" : ""));
 check(hostMessages.every((message) => strings.hostText("en", message) === message),
   "host messages are shown unchanged in English");
 check(strings.hostText("zh-CN", "A message from a newer host.") === "A message from a newer host.",
   "a host message without a translation is shown as it came");
 
 // 7. The host's own strings (start-up errors, the file dialog) come in
-// English and Chinese pairs, and no dialog takes a bare English literal.
+// English, Chinese, Japanese and Russian, and no dialog takes a bare English
+// literal.
 const nativePairs = [...app.matchAll(new RegExp(
   "constexpr NativeText k[A-Za-z0-9]+\\s*=\\s*\\{" + literalRun + "\\s*," + literalRun +
-  "\\s*," + literalRun + "\\s*\\}",
-  "g"))].map((pair) => [literals(pair[1], new RegExp(literalRun, "g")).join(""),
-  literals(pair[2], new RegExp(literalRun, "g")).join(""),
-  literals(pair[3], new RegExp(literalRun, "g")).join("")]);
-check(nativePairs.length >= 6,
-  "the Windows host has English, Chinese and Japanese strings for its own text (" +
+  "\\s*," + literalRun + "\\s*," + literalRun + "\\s*\\}",
+  "g"))].map((pair) => [1, 2, 3, 4].map((index) =>
+  literals(pair[index], new RegExp(literalRun, "g")).join("")));
+check(nativePairs.length >= 7,
+  "the Windows host has English, Chinese, Japanese and Russian strings for its own text (" +
   nativePairs.length + ")");
-const badPairs = nativePairs.filter(([en, zh, ja]) =>
+const badPairs = nativePairs.filter(([en, zh, ja, ru]) =>
   !en || !hasChinese(zh) || leftoverEnglish(zh) !== "" ||
-  !hasKana(ja) || leftoverEnglish(ja) !== "");
+  !hasKana(ja) || leftoverEnglish(ja) !== "" ||
+  !hasCyrillic(ru) || leftoverEnglish(ru) !== "");
 check(badPairs.length === 0,
-  "each native Chinese and Japanese string is translated" +
-  (badPairs.length ? " (" + badPairs.map((pair) => pair[1]).join("; ") + ")" : ""));
+  "each native Chinese, Japanese and Russian string is translated" +
+  (badPairs.length ? " (" + badPairs.map((pair) => pair.join(" / ")).join("; ") + ")" : ""));
 const bareDialogText = [
   ...app.matchAll(/MessageBoxW\(([^;]*?)\);/g)].filter((call) => /L"/.test(call[1]));
 check(bareDialogText.length === 0 && !/SetTitle\(L"/.test(app) &&
@@ -367,9 +445,10 @@ check(bareDialogText.length === 0 && !/SetTitle\(L"/.test(app) &&
   "message boxes and the file dialog take their text from the native table");
 const textBody = (app.match(
   /LeanMarkApp::Text\(const NativeText& text\) const \{([\s\S]*?)\r?\n\}/) || [])[1] || "";
-check(/"ja"\) == 0\)\s*\{\s*return text\.japanese;/.test(textBody) &&
+check(/"ru"\) == 0\)\s*\{\s*return text\.russian;/.test(textBody) &&
+  /"ja"\) == 0\)\s*\{\s*return text\.japanese;/.test(textBody) &&
   /"zh-CN"\) == 0 \? text\.chinese : text\.english;/.test(textBody),
-  "the Windows host picks the Japanese and Chinese native strings by interface language");
+  "the Windows host picks the Russian, Japanese and Chinese native strings by interface language");
 
 if (failures) {
   console.error(failures + " localization check(s) failed.");

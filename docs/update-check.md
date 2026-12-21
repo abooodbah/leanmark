@@ -41,7 +41,7 @@ places where LeanMark differs are listed at the end.
 - Being offline, rate limited, or given an answer that is not a newer
   release shows nothing and never blocks the app.
 
-All strings exist in English, Simplified Chinese and Japanese, with
+All strings exist in English, Simplified Chinese, Japanese and Russian, with
 LeanDoc's wording (`assets/reader.js`, checked by
 `tests/Test-Localization.mjs`).
 
@@ -313,10 +313,10 @@ No test contacts GitHub.
   line without `updateCheck` while the version line stays, the line and its
   button (posts a version, never a URL) with the panels below it, the
   command instead of the button, dismissing, turning the check off hides the
-  line and ignores a late answer, the three languages, and WCAG AA contrast
+  line and ignores a late answer, the four languages, and WCAG AA contrast
   of the line and the version in every theme.
 - `tests/Test-Localization.mjs`: the update strings in English, Simplified
-  Chinese, and Japanese are LeanDoc's wording.
+  Chinese, Japanese, and Russian are LeanDoc's wording.
 - `tests/linux/Test-LinuxSource.mjs` and `macos/tests/test_static.py`: the
   source guards of the Linux and macOS requests.
 

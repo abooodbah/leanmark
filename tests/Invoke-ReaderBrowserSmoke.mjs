@@ -1535,7 +1535,8 @@ async function checkCodeCopy(client, origin) {
 
   // The labels follow the interface language.
   for (const [language, name, done] of [["zh-CN", "复制代码", "已复制"],
-    ["ja", "コードをコピー", "コピーしました"], ["en", "Copy code", "Copied"]]) {
+    ["ja", "コードをコピー", "コピーしました"], ["ru", "Копировать код", "Скопировано"],
+    ["en", "Copy code", "Copied"]]) {
     await deliver({ type: "host", copySource: true, copyText: true, tabs: true,
       language, systemLanguage: "en-US" });
     await clearPosted();
@@ -3599,6 +3600,93 @@ async function run() {
     if (captureDirectory) {
       const shot = await client.send("Page.captureScreenshot", { format: "png" });
       await fs.writeFile(join(resolve(captureDirectory), "ja-settings.png"),
+        Buffer.from(shot.data, "base64"));
+    }
+    await press(client, "Escape");
+
+    // Russian: the first paint, the strings, and Cyrillic drawn by a font that
+    // has it (the bundled IBM Plex files are Latin only).
+    await client.send("Page.navigate", { url: origin + "/reader.html?lang=ru" });
+    await waitFor(client, 'window.__posted && window.__posted.indexOf("ready") >= 0',
+      "the reader to report ready in Russian");
+    const russian = await client.evaluate(`({
+      lang: document.documentElement.lang,
+      title: document.getElementById("stateTitle").textContent,
+      button: document.getElementById("stateOpenButton").textContent.trim()
+    })`);
+    check(russian.lang === "ru" && russian.title === "Читайте Markdown без редактора." &&
+      russian.button === "Открыть файл Markdown",
+      "reader.html?lang=ru starts in Russian " + JSON.stringify(russian));
+    await deliver({ type: "host", copySource: true, tabs: true,
+      language: "system", systemLanguage: "ru-RU" });
+    await deliver({
+      type: "document", tabId: 1, theme: "light", fileName: "viewer.md",
+      path: "/fixtures/viewer.md", documentBaseUrl: "https://d1.doc.leanmark.invalid/",
+      sourceBytes: 1014, hasMermaid: true, html: DOCUMENT_HTML,
+    });
+    await waitFor(client, 'document.documentElement.dataset.renderState === "ready"',
+      "the document to render in Russian");
+    language = await client.evaluate(READ_LANGUAGE);
+    check(language.lang === "ru" && language.settings === "Настройки" &&
+      language.open === "Открыть" && language.find === "Найти" &&
+      /Отслеживание изменений/.test(language.meta) && language.theme === "Светлая" &&
+      /Копировать весь документ/.test(language.copyTitle) &&
+      /Копировать этот раздел/.test(language.section) && language.checked === "system",
+      "a ru-RU system shows the interface in Russian " + JSON.stringify(language));
+    await deliver({ type: "status", tone: "warning",
+      message: "Absolute local links are blocked for safety." });
+    check(await client.evaluate('document.getElementById("statusToast").textContent') ===
+      "Из соображений безопасности абсолютные локальные ссылки заблокированы.",
+      "a host message is shown in Russian");
+    await clickSelector(client, "#settingsButton");
+    await clearPosted();
+    await clickSelector(client, '#settingsPanel input[name="settings-language"][value="ru"]');
+    language = await client.evaluate(READ_LANGUAGE);
+    check(JSON.stringify(await posted()) === JSON.stringify(["language|ru"]) &&
+      language.settings === "Настройки" && language.checked === "ru",
+      "choosing Русский keeps Russian and asks the host to save it");
+    check(await client.evaluate(
+      'Array.from(document.querySelectorAll("#shortcutList h4")).map(function (h) { return h.textContent; }).indexOf("Просмотр") >= 0'),
+      "the shortcut list is in Russian");
+    check(await client.evaluate(
+      'Array.from(document.querySelectorAll("#shortcutList kbd, #shortcutList span, #shortcutList dd")).some(function (n) { return n.textContent === "от Ctrl+1 до Ctrl+8"; })'),
+      "the tab range is written as a phrase in Russian");
+    {
+      // Russian is the longest language: nothing in the settings panel or the
+      // toolbar may be wider than the space it has.
+      const clipped = await client.evaluate(`(function () {
+        var bad = [];
+        document.querySelectorAll("#settingsPanel *, .chrome button, .chrome label").forEach(function (node) {
+          if (node.clientWidth > 0 && node.scrollWidth > node.clientWidth + 1 &&
+              getComputedStyle(node).overflow !== "visible") {
+            bad.push((node.id || node.className || node.tagName) + " " + node.scrollWidth + ">" + node.clientWidth);
+          }
+        });
+        return bad;
+      }())`);
+      check(clipped.length === 0, "no Russian text is clipped in the settings panel or the toolbar " +
+        JSON.stringify(clipped));
+      const rows = await client.evaluate(`Array.from(document.querySelectorAll(".shortcut-row")).filter(
+        function (row) { return row.scrollWidth > row.clientWidth + 1; }).map(function (row) {
+        return row.textContent; })`);
+      check(rows.length === 0 && await client.evaluate(
+        "document.getElementById('settingsPanel').scrollWidth <= document.getElementById('settingsPanel').clientWidth + 1"),
+        "no Russian shortcut row is wider than the settings panel " + JSON.stringify(rows));
+    }
+    if (process.platform === "win32") {
+      const { root } = await client.send("DOM.getDocument", { depth: 0 });
+      const { nodeId } = await client.send("DOM.querySelector",
+        { nodeId: root.nodeId, selector: "#settingsTitle" });
+      await client.send("DOM.enable");
+      await client.send("CSS.enable");
+      const { fonts } = await client.send("CSS.getPlatformFontsForNode", { nodeId });
+      const families = fonts.map((font) => font.familyName).join(", ");
+      check(/Segoe UI|Arial|Tahoma|Calibri/i.test(families) && !/IBM Plex/i.test(families),
+        "Russian text is drawn with a system font that has Cyrillic (" + families + ")");
+    }
+    if (captureDirectory) {
+      const shot = await client.send("Page.captureScreenshot", { format: "png" });
+      await fs.writeFile(join(resolve(captureDirectory), "ru-settings.png"),
         Buffer.from(shot.data, "base64"));
     }
     await press(client, "Escape");
