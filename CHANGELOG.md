@@ -3,6 +3,19 @@
 All notable LeanMark changes are recorded here. The project follows semantic
 versioning.
 
+## [Unreleased]
+
+### Added
+
+- Russian interface. Windows shows it when the display language is Russian,
+  and the Language choice in the settings panel now lists Русский. The reader
+  page, the messages the Windows host sends, the start-up errors and the file
+  dialog are translated. Ukrainian and Belarusian systems keep English. On
+  Linux and macOS the page follows the browser language, so a Russian system
+  shows Russian there too. The bundled fonts are Latin only, so the Russian
+  text is drawn with the system font, as Chinese and Japanese already are.
+  The README has a short Русский section.
+
 ## [0.12.0] - 2026-12-11
 
 ### Added

@@ -6,7 +6,7 @@ LeanMark reloads the page when the file changes on disk and keeps your place, so
 
 Mermaid diagrams and math formulas render offline too. LeanMark uses the system web view, with no bundled browser, no Electron, and no telemetry. About 74 ms to a visible window and 97 MiB peak private memory on Windows 11 (measured with 0.3.0).
 
-[简体中文](#简体中文) · [日本語](#日本語) · [Website](https://abooodbah.github.io/leanmark/) · [Microsoft Store](https://apps.microsoft.com/detail/9MSS4WKJ22ZV) · `winget install abooodbah.LeanMark` · `choco install leanmark` · [All Lean apps](https://abooodbah.github.io/)
+[简体中文](#简体中文) · [日本語](#日本語) · [Русский](#русский) · [Website](https://abooodbah.github.io/leanmark/) · [Microsoft Store](https://apps.microsoft.com/detail/9MSS4WKJ22ZV) · `winget install abooodbah.LeanMark` · `choco install leanmark` · [All Lean apps](https://abooodbah.github.io/)
 
 [![Android: join the test](https://img.shields.io/badge/Android-join%20the%20test-1a7f37?logo=android&logoColor=white)](#android-closed-test) [![winget version](https://img.shields.io/winget/v/abooodbah.LeanMark?label=winget)](https://github.com/microsoft/winget-pkgs/tree/master/manifests/a/abooodbah/LeanMark) [![Microsoft Store](https://img.shields.io/badge/Microsoft%20Store-9MSS4WKJ22ZV-0078d4)](https://apps.microsoft.com/detail/9MSS4WKJ22ZV) [![License: MIT](https://img.shields.io/github/license/abooodbah/leanmark)](LICENSE) [![GitHub release downloads](https://img.shields.io/github/downloads/abooodbah/leanmark/total)](https://github.com/abooodbah/leanmark/releases)
 
@@ -117,6 +117,20 @@ choco install leanmark -y
 ```
 
 Linux（.deb）版と macOS 版は [Releases](https://github.com/abooodbah/leanmark/releases) ページにあります。そのほかの説明は、下の英語のドキュメントをご覧ください。
+
+## Русский
+
+LeanMark: бесплатная программа для чтения файлов Markdown на Windows, Linux и macOS. Она позволяет читать файлы .md, не открывая редактор, в том числе файлы, которые пишут ИИ-инструменты. Страница обновляется при изменении файла на диске, диаграммы Mermaid и формулы строятся без интернета, а исходный HTML в файле отключён.
+
+Интерфейс есть на русском языке. В Windows он включается сам, если язык системы русский. Язык можно выбрать и вручную: в «Настройках» (Ctrl+/) в разделе «Язык» выберите «Как в системе», English, 简体中文, 日本語 или Русский. Украинский и белорусский системные языки по-прежнему дают английский интерфейс.
+
+Установка в Windows:
+
+```powershell
+winget install abooodbah.LeanMark
+```
+
+Программу можно также установить из [Microsoft Store](https://apps.microsoft.com/detail/9MSS4WKJ22ZV). Версии для Linux (.deb) и macOS есть на странице [Releases](https://github.com/abooodbah/leanmark/releases). Остальное описание приведено ниже, на английском.
 
 ## Install
 
