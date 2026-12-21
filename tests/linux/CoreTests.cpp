@@ -687,11 +687,13 @@ void TestInterfaceLanguages() {
     Expect(ParseLanguageSetting("system") == LanguageSetting::System &&
                ParseLanguageSetting("en") == LanguageSetting::English &&
                ParseLanguageSetting("zh-CN") == LanguageSetting::ChineseSimplified &&
-               ParseLanguageSetting("ja") == LanguageSetting::Japanese,
+               ParseLanguageSetting("ja") == LanguageSetting::Japanese &&
+               ParseLanguageSetting("ru") == LanguageSetting::Russian,
            "each saved language name should parse to its setting");
     Expect(ParseLanguageSetting("ZH-cn") == LanguageSetting::ChineseSimplified &&
                ParseLanguageSetting("EN") == LanguageSetting::English &&
-               ParseLanguageSetting("JA") == LanguageSetting::Japanese,
+               ParseLanguageSetting("JA") == LanguageSetting::Japanese &&
+               ParseLanguageSetting("RU") == LanguageSetting::Russian,
            "language names should parse without regard to ASCII case");
     // Settings from 0.7.1 have no language; a later version may save one this
     // version does not have. Both follow the system.
@@ -702,7 +704,8 @@ void TestInterfaceLanguages() {
            "an unknown or missing language should follow the system");
     for (const LanguageSetting setting :
          {LanguageSetting::System, LanguageSetting::English,
-          LanguageSetting::ChineseSimplified, LanguageSetting::Japanese}) {
+          LanguageSetting::ChineseSimplified, LanguageSetting::Japanese,
+          LanguageSetting::Russian}) {
         Expect(ParseLanguageSetting(LanguageSettingName(setting)) == setting,
                "a saved language name should read back as the same setting");
     }
@@ -722,6 +725,16 @@ void TestInterfaceLanguages() {
                "a Japanese system language should pick Japanese");
     }
     for (const char* tag :
+         {"ru", "ru-RU", "RU-ru", "ru_RU.UTF-8", "ru_RU", "ru-UA", "ru-Cyrl-RU"}) {
+        Expect(std::string(SystemInterfaceLanguage(tag)) == "ru",
+               "a Russian system language should pick Russian");
+    }
+    for (const char* tag :
+         {"uk-UA", "uk", "be-BY", "bg-BG", "kk-KZ", "rus", "ruz", "run"}) {
+        Expect(std::string(SystemInterfaceLanguage(tag)) == "en",
+               "Ukrainian, Belarusian and other Cyrillic languages should pick English");
+    }
+    for (const char* tag :
          {"en-US", "en", "", "de-DE", "jax", "jv-ID", "zh-TW", "zh-HK", "zh-MO",
           "zh-Hant", "zh-Hant-TW", "zh_TW.UTF-8", "zhx", "C", "POSIX"}) {
         Expect(std::string(SystemInterfaceLanguage(tag)) == "en",
@@ -735,6 +748,11 @@ void TestInterfaceLanguages() {
                std::string(ResolveInterfaceLanguage(LanguageSetting::Japanese, "en-US")) == "ja" &&
                std::string(ResolveInterfaceLanguage(LanguageSetting::English, "ja-JP")) == "en",
            "Japanese should follow the system or a choice like the other languages");
+    Expect(std::string(ResolveInterfaceLanguage(LanguageSetting::System, "ru-RU")) == "ru" &&
+               std::string(ResolveInterfaceLanguage(LanguageSetting::Russian, "en-US")) == "ru" &&
+               std::string(ResolveInterfaceLanguage(LanguageSetting::English, "ru-RU")) == "en" &&
+               std::string(ResolveInterfaceLanguage(LanguageSetting::Japanese, "ru-RU")) == "ja",
+           "Russian should follow the system or a choice like the other languages");
     Expect(std::string(ResolveInterfaceLanguage(LanguageSetting::English, "zh-CN")) == "en" &&
                std::string(ResolveInterfaceLanguage(
                    LanguageSetting::ChineseSimplified, "en-US")) == "zh-CN",
