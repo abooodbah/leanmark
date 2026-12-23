@@ -724,6 +724,22 @@ async function checkFootnotes(client, origin) {
   const deliver = (data) => client.evaluate(
     "window.__deliver(" + JSON.stringify(data) + "); true");
   await deliver({ type: "host", copySource: true, tabs: true });
+  // The reader scrolls to the top in the frame after it says it is ready. On
+  // a slow runner that frame is late, so it is made late here every time.
+  await client.evaluate(`(function () {
+    var frame = window.requestAnimationFrame.bind(window);
+    window.__heldFrames = 0;
+    window.requestAnimationFrame = function (callback) {
+      window.__heldFrames += 1;
+      return frame(function (time) {
+        window.setTimeout(function () {
+          window.__heldFrames -= 1;
+          callback(time);
+        }, 2000);
+      });
+    };
+    return true;
+  })()`);
   await deliver({
     type: "document", tabId: 1, theme: "light", fileName: "footnotes.md",
     path: "/fixtures/footnotes.md", documentBaseUrl: "", sourceBytes: 400,
@@ -731,6 +747,10 @@ async function checkFootnotes(client, origin) {
   });
   await waitFor(client, 'document.documentElement.dataset.renderState === "ready"',
     "the footnote document");
+  // Frame callbacks run in the order they were asked for, so this one runs
+  // after the reader has scrolled to the top.
+  await client.evaluate("new Promise(function (done) { " +
+    "window.requestAnimationFrame(function () { done(true); }); })");
   const notes = await client.evaluate(`(function () {
     var article = document.getElementById("article");
     var section = article.querySelector("section.footnotes");
@@ -832,6 +852,7 @@ async function checkFootnotes(client, origin) {
     var rect = target.getBoundingClientRect();
     return rect.top >= 0 && rect.bottom <= innerHeight;
   })()`, "the third note to come into view");
+  await waitFor(client, "window.__heldFrames === 0", "the late frames to run");
   await settled();
   const note = await placed("fn:3");
   check(note === true, "following a reference at 200% shows its note below the toolbar " +
