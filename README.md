@@ -270,15 +270,15 @@ When you write a plan, review or report as a Markdown file, run `leanmark <file>
 
 ## Platform releases
 
-| Operating system | Architecture | v0.13.0 artifact | Runtime and verification |
+| Operating system | Architecture | v0.13.1 artifact | Runtime and verification |
 | --- | --- | --- | --- |
-| Windows 10 / 11 | x64 | [ZIP](https://github.com/abooodbah/leanmark/releases/download/v0.13.0/LeanMark-v0.13.0-windows-x64.zip), 1.9 MB | Evergreen WebView2; CI-built, with source checks and the reader page tested in Edge |
-| Ubuntu 24.04 / compatible Debian-based systems | x86-64 | [DEB](https://github.com/abooodbah/leanmark/releases/download/v0.13.0/LeanMark-v0.13.0-linux-x86_64.deb), 1.7 MB | GTK 4 + WebKitGTK 6.0; package and WebKit smoke-verified in CI |
-| Other x86-64 distributions with glibc 2.34+ and GCC 13's C++ library | x86-64 | [AppImage](https://github.com/abooodbah/leanmark/releases/download/v0.13.0/LeanMark-v0.13.0-linux-x86_64.AppImage), 2.6 MB | System GTK 4 + WebKitGTK 6.0; run in clean Ubuntu 24.04, Fedora 45 and Arch Linux containers in CI |
-| macOS 12 or later | Intel + Apple silicon | [Universal app preview ZIP](https://github.com/abooodbah/leanmark/releases/download/v0.13.0/LeanMark-v0.13.0-macos-universal-preview.zip), 1.8 MB | Preview: system WKWebView; CI verifies both Mach-O slices and a real WebKit smoke test |
+| Windows 10 / 11 | x64 | [ZIP](https://github.com/abooodbah/leanmark/releases/download/v0.13.1/LeanMark-v0.13.1-windows-x64.zip), 1.9 MB | Evergreen WebView2; CI-built, with source checks and the reader page tested in Edge |
+| Ubuntu 24.04 / compatible Debian-based systems | x86-64 | [DEB](https://github.com/abooodbah/leanmark/releases/download/v0.13.1/LeanMark-v0.13.1-linux-x86_64.deb), 1.4 MB | GTK 4 + WebKitGTK 6.0; package and WebKit smoke-verified in CI |
+| Other x86-64 distributions with glibc 2.34+ and GCC 13's C++ library | x86-64 | [AppImage](https://github.com/abooodbah/leanmark/releases/download/v0.13.1/LeanMark-v0.13.1-linux-x86_64.AppImage), 2.6 MB | System GTK 4 + WebKitGTK 6.0; run in clean Ubuntu 24.04, Fedora 45 and Arch Linux containers in CI |
+| macOS 12 or later | Intel + Apple silicon | [Universal app preview ZIP](https://github.com/abooodbah/leanmark/releases/download/v0.13.1/LeanMark-v0.13.1-macos-universal-preview.zip), 1.8 MB | Preview: system WKWebView; CI verifies both Mach-O slices and a real WebKit smoke test |
 
 Each artifact has an adjacent <code>.sha256</code> sidecar on the
-[v0.13.0 release](https://github.com/abooodbah/leanmark/releases/tag/v0.13.0).
+[v0.13.1 release](https://github.com/abooodbah/leanmark/releases/tag/v0.13.1).
 The verification column records tested coverage; it does not imply publisher
 signing. The Windows column reflects CI; the WebView2 window itself was
 runtime-verified on Windows 11 for 0.6.0, from a CI build of the same source.
@@ -295,6 +295,7 @@ the Linux suites under WSL against local builds; macOS was tested in CI only.
 0.13.0 passed the Windows, Linux and macOS suites in CI; the Russian interface
 was checked in a headless browser, and not yet in a Windows window or on a
 Russian-language macOS or Linux desktop.
+0.13.1 passed the same suites in CI; its speed was measured on Linux only.
 Windows ARM64 and Linux ARM64 are not part of this release.
 
 > [!IMPORTANT]
@@ -359,7 +360,7 @@ The Debian package declares its GTK 4 and WebKitGTK 6.0 dependencies. A local
 download can be installed through APT:
 
 ~~~sh
-sudo apt install ./LeanMark-v0.13.0-linux-x86_64.deb
+sudo apt install ./LeanMark-v0.13.1-linux-x86_64.deb
 ~~~
 
 The package installs <code>/usr/bin/leanmark</code>, desktop and AppStream
@@ -392,7 +393,7 @@ slices. The application bundle may be placed in <code>/Applications</code> or
 another application directory. Finder recognizes the four supported Markdown
 extensions and offers LeanMark as a viewer.
 
-Because the v0.13.0 preview is not notarized, Gatekeeper may block the first launch.
+Because the v0.13.1 preview is not notarized, Gatekeeper may block the first launch.
 macOS records any explicit approval under **System Settings > Privacy &
 Security**. Environments that require a Developer ID/notarized application are
 not supported by this release.
@@ -667,7 +668,7 @@ WebView2 Runtime, and Node.js.
 ~~~powershell
 .\scripts\build.ps1 -Configuration Release -Platform x64
 .\tests\Test-LeanMark.ps1 -DistPath .\dist
-.\scripts\package-release.ps1 -Version 0.13.0
+.\scripts\package-release.ps1 -Version 0.13.1
 ~~~
 
 ### Linux
@@ -678,7 +679,7 @@ WebKitGTK 6.0, Node.js, and Debian packaging tools. Ubuntu 24.04 build packages:
 ~~~sh
 sudo apt install build-essential cmake ninja-build pkg-config \
   libgtk-4-dev libwebkitgtk-6.0-dev
-./scripts/package-linux.sh --version 0.13.0
+./scripts/package-linux.sh --version 0.13.1
 ~~~
 
 ### macOS

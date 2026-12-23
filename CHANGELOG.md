@@ -3,6 +3,16 @@
 All notable LeanMark changes are recorded here. The project follows semantic
 versioning.
 
+## [0.13.1] - 2026-12-23
+
+### Changed
+
+- Find is faster in long documents (#81). It no longer makes slow calls for
+  every piece of text. The matches it finds are the same.
+- Documents with thousands of footnotes open faster and use less memory (#82).
+- The Linux `.deb` download is about a fifth smaller, 1.4 MB instead of
+  1.7 MB (#83). The installed files are the same.
+
 ## [0.13.0] - 2026-12-21
 
 ### Added
@@ -388,6 +398,7 @@ versioning.
 - WebView2 keeps the package small but uses a browser-process memory footprint.
 - LeanMark reads Markdown; it does not edit or manage a document vault.
 
+[0.13.1]: https://github.com/abooodbah/leanmark/releases/tag/v0.13.1
 [0.13.0]: https://github.com/abooodbah/leanmark/releases/tag/v0.13.0
 [0.12.0]: https://github.com/abooodbah/leanmark/releases/tag/v0.12.0
 [0.11.0]: https://github.com/abooodbah/leanmark/releases/tag/v0.11.0
