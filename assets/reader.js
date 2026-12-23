@@ -1658,17 +1658,17 @@
       return;
     }
     var list = document.createElement("ol");
-    // A note can refer to another note, which then joins the end of the list.
+    // A note can refer to another note, which then joins the end of the list;
+    // forEach also visits the notes added while it runs.
     var ordered = [];
-    for (var index = 0; index < notes.size; index += 1) {
-      var label = Array.from(notes.keys())[index];
+    notes.forEach(function (note, label) {
       var body = document.createElement("p");
       definitions.get(label).forEach(function (node) {
         body.appendChild(node);
       });
       linkFootnoteReferences(body, definitions, notes);
-      ordered.push({ note: notes.get(label), body: body });
-    }
+      ordered.push({ note: note, body: body });
+    });
     ordered.forEach(function (entry) {
       var item = document.createElement("li");
       item.id = "fn:" + entry.note.number;
