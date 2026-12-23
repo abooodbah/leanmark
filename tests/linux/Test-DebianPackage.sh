@@ -31,6 +31,13 @@ grep -Eq 'libwebkitgtk-6\.0-[^, ]*' <<<"$dependencies" || {
   exit 1
 }
 
+# xz makes the download about a fifth smaller than CPack's default of gzip.
+members=$(ar t "$package")
+grep -Fxq 'data.tar.xz' <<<"$members" || {
+  echo "Debian package files are not compressed with xz:" $members >&2
+  exit 1
+}
+
 for required in \
   './usr/bin/leanmark' \
   './usr/share/leanmark/assets/reader.html' \
