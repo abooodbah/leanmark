@@ -283,6 +283,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(CPACK_DEBIAN_PACKAGE_PRIORITY "optional")
   set(CPACK_DEBIAN_PACKAGE_HOMEPAGE
     "https://abooodbah.github.io/leanmark/")
+  # A fifth smaller than gzip, the CPack default, and every dpkg reads it.
+  set(CPACK_DEBIAN_COMPRESSION_TYPE "xz")
   set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
   set(CPACK_DEBIAN_FILE_NAME "${CPACK_PACKAGE_FILE_NAME}.deb")
   set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY TRUE)
