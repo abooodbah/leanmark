@@ -3402,6 +3402,58 @@ async function run() {
       "2,000 copies of one heading get their ids in " + lookups.count +
       " lookups, not about two million (last id " + lookups.last + ")");
 
+    // Find lower-cases every piece of text in the document. The locale-aware
+    // call is many times slower than the plain one in WebKit and differs from
+    // it only in Turkish, Azerbaijani and Lithuanian, and only text that holds
+    // a match needs its place in the page checked.
+    const paragraphs = [];
+    for (let index = 0; index < 2000; index += 1) {
+      paragraphs.push("<p>Line " + index + " Istanbul</p>");
+    }
+    paragraphs.push("<p>\u00c9COLE and \u00e9cole, \u00cc and more</p>");
+    await deliver(idDocument(paragraphs.join("\n")));
+    // Runs one search and counts the calls it makes. locale stands in for a
+    // system in that language.
+    const find = (query, locale) => client.evaluate(`(function () {
+      var calls = { lower: 0, closest: 0 };
+      var lower = String.prototype.toLocaleLowerCase;
+      var closest = Element.prototype.closest;
+      var input = document.getElementById("findInput");
+      String.prototype.toLocaleLowerCase = function () {
+        calls.lower += 1;
+        return lower.call(this, ${JSON.stringify(locale)});
+      };
+      Element.prototype.closest = function (selector) {
+        calls.closest += 1;
+        return closest.call(this, selector);
+      };
+      try {
+        input.value = ${JSON.stringify(query)};
+        input.dispatchEvent(new Event("input"));
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      } finally {
+        String.prototype.toLocaleLowerCase = lower;
+        Element.prototype.closest = closest;
+      }
+      calls.count = document.getElementById("findCount").textContent;
+      return calls;
+    }())`);
+    const accented = await find("\u00c9cole", "en");
+    check(accented.count === "1/2",
+      "Find ignores case outside ASCII too " + JSON.stringify(accented));
+    const dotless = [await find("\u0131stanbul", "tr"), await find("\u0131stanbul", "en")];
+    check(dotless[0].count === "1/2000" && dotless[1].count === "0",
+      "Find follows the Turkish dotless i only on a Turkish system " + JSON.stringify(dotless));
+    const lithuanian = [await find("i\u0307\u0300", "lt"), await find("i\u0307\u0300", "en")];
+    check(lithuanian[0].count === "1/1" && lithuanian[1].count === "0",
+      "Find keeps the Lithuanian dot above only on a Lithuanian system " +
+      JSON.stringify(lithuanian));
+    const unmatched = await find("nowhere", "en");
+    check(unmatched.count === "0" && unmatched.lower < 20 && unmatched.closest < 20,
+      "a search of 2,001 paragraphs without a match makes few slow calls " +
+      JSON.stringify(unmatched));
+    await press(client, "Escape");
+
     // The diagram cap leaves diagrams past the fiftieth unrendered.
     const many = [];
     for (let index = 0; index < 51; index += 1) {
