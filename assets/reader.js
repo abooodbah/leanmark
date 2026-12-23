@@ -2483,23 +2483,22 @@
       return;
     }
 
-    var walker = document.createTreeWalker(
-      elements.article,
-      NodeFilter.SHOW_TEXT,
-      {
-        acceptNode: function (node) {
-          var parent = node.parentElement;
-          if (!parent || !node.nodeValue.trim() ||
-              parent.closest("svg, script, style, .diagram, .katex-mathml")) {
-            return NodeFilter.FILTER_REJECT;
-          }
-          return NodeFilter.FILTER_ACCEPT;
-        }
-      }
-    );
+    // toLocaleLowerCase is many times slower than toLowerCase in WebKit, and
+    // JavaScript gives them different results only in Turkish, Azerbaijani and
+    // Lithuanian, whose special letters are these three.
+    var special = "I\u0130\u00cc";
+    var localeCase = special.toLocaleLowerCase() !== special.toLowerCase();
+    var walker = document.createTreeWalker(elements.article, NodeFilter.SHOW_TEXT);
     var node;
     while ((node = walker.nextNode()) && searchRanges.length < 2000) {
-      var haystack = node.nodeValue.toLocaleLowerCase();
+      var haystack = localeCase
+        ? node.nodeValue.toLocaleLowerCase()
+        : node.nodeValue.toLowerCase();
+      // Only text that holds a match needs its place in the page checked.
+      if (haystack.indexOf(query) === -1 ||
+          node.parentElement.closest("svg, script, style, .diagram, .katex-mathml")) {
+        continue;
+      }
       var start = 0;
       while ((start = haystack.indexOf(query, start)) !== -1 &&
              searchRanges.length < 2000) {
