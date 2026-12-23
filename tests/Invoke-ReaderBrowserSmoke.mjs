@@ -850,6 +850,45 @@ async function checkFootnotes(client, origin) {
   check(back === true, "the back link at 200% returns to the reference below the toolbar " +
     (back === true ? "" : back));
   await deliver({ type: "zoom", percent: 100 });
+
+  // Note 1 refers to a label used nowhere else, which joins the end of the
+  // list, and so on down the chain. Listing the notes must not walk every
+  // label again for each note: with 2,000 notes that was two million steps.
+  const chain = ["<p>Start[^n1].</p>"];
+  for (let index = 1; index <= 2000; index += 1) {
+    chain.push("<p>[^n" + index + "]: Note " + index +
+      (index < 2000 ? " then[^n" + (index + 1) + "]" : "") + "</p>");
+  }
+  const chained = await client.evaluate(`(function () {
+    var steps = 0;
+    var iterator = Object.getPrototypeOf(new Map().keys());
+    var next = iterator.next;
+    iterator.next = function () { steps += 1; return next.call(this); };
+    try {
+      window.__deliver(${JSON.stringify({
+        type: "document", tabId: 1, theme: "light", fileName: "chain.md",
+        path: "/fixtures/chain.md", documentBaseUrl: "", sourceBytes: 100,
+        hasMermaid: false, html: chain.join("\n"),
+      })});
+    } finally {
+      iterator.next = next;
+    }
+    var items = document.querySelectorAll("#article section.footnotes > ol > li");
+    return {
+      steps: steps,
+      count: items.length,
+      inOrder: Array.from(items).every(function (item, index) {
+        return item.id === "fn:" + (index + 1) &&
+          item.textContent.indexOf("Note " + (index + 1)) === 0;
+      })
+    };
+  }())`);
+  check(chained.count === 2000 && chained.inOrder,
+    "a note first referenced from another note joins the end of the list " +
+    JSON.stringify(chained));
+  check(chained.steps < 10000,
+    "2,000 footnotes are listed in " + chained.steps +
+    " steps through the labels, not about two million");
 }
 
 // Syntax colours. highlight.js loads only for a document with a fenced code
