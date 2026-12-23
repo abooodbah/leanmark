@@ -747,6 +747,10 @@ async function checkFootnotes(client, origin) {
   });
   await waitFor(client, 'document.documentElement.dataset.renderState === "ready"',
     "the footnote document");
+  // Frame callbacks run in the order they were asked for, so this one runs
+  // after the reader has scrolled to the top.
+  await client.evaluate("new Promise(function (done) { " +
+    "window.requestAnimationFrame(function () { done(true); }); })");
   const notes = await client.evaluate(`(function () {
     var article = document.getElementById("article");
     var section = article.querySelector("section.footnotes");
