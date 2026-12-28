@@ -397,6 +397,16 @@ a:hover {
   margin-top: var(--space-8);
 }
 
+.star-line {
+  margin: var(--space-3) 0 0;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.star-line a {
+  color: var(--link);
+}
+
 .release-meta {
   margin: var(--space-4) 0 0;
   color: var(--text-secondary);

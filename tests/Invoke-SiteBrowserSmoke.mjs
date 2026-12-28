@@ -356,7 +356,7 @@ const PAGE_AUDIT_EXPRESSION = [
   "    primaryNavDisplay: getComputedStyle(primaryNav).display,",
   "    diagramCopyFirst: !diagram || !diagramCopy || diagramCopy.getBoundingClientRect().top <= diagram.getBoundingClientRect().top,",
   "    primaryDownload: focusTarget.getAttribute('href'),",
-  "    heroLinks: Array.from(document.querySelectorAll('.hero-actions:first-of-type a.button')).slice(0, 2).map(function (link) { return link.getAttribute('href'); }),",
+  "    heroLinks: Array.from(document.querySelector('.hero-actions').querySelectorAll('a.button')).slice(0, 2).map(function (link) { return link.getAttribute('href'); }),",
   "    externalResources: performance.getEntriesByType('resource').map(function (entry) {",
   "      return entry.name;",
   "    }).filter(function (url) { return !url.startsWith(location.origin + '/'); }),",
