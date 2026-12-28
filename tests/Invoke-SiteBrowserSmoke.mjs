@@ -356,6 +356,7 @@ const PAGE_AUDIT_EXPRESSION = [
   "    primaryNavDisplay: getComputedStyle(primaryNav).display,",
   "    diagramCopyFirst: !diagram || !diagramCopy || diagramCopy.getBoundingClientRect().top <= diagram.getBoundingClientRect().top,",
   "    primaryDownload: focusTarget.getAttribute('href'),",
+  "    heroLinks: Array.from(document.querySelectorAll('.hero-actions:first-of-type a.button')).slice(0, 2).map(function (link) { return link.getAttribute('href'); }),",
   "    externalResources: performance.getEntriesByType('resource').map(function (entry) {",
   "      return entry.name;",
   "    }).filter(function (url) { return !url.startsWith(location.origin + '/'); }),",
@@ -363,7 +364,9 @@ const PAGE_AUDIT_EXPRESSION = [
   "})()",
 ].join("\n");
 
-function assertAudit(name, viewport, audit) {
+function assertAudit(name, viewport, audit, storeCampaign) {
+  const storeLink =
+    "https://apps.microsoft.com/detail/9MSS4WKJ22ZV?cid=" + storeCampaign;
   const checks = [
     [audit.title.includes("LeanMark"), "document title"],
     [audit.h1Count === 1, "exactly one H1"],
@@ -376,7 +379,9 @@ function assertAudit(name, viewport, audit) {
     [audit.overflowers.length === 0, "no visible element crosses the viewport"],
     [audit.focusVisible, "keyboard focus is visibly outlined"],
     [audit.externalResources.length === 0, "all loaded resources are local"],
-    [audit.primaryDownload.endsWith("/releases/latest"), "cross-platform release-page CTA"],
+    [audit.primaryDownload === storeLink, "primary hero button is the Microsoft Store"],
+    [audit.heroLinks[0] === storeLink, "Microsoft Store is the first hero button"],
+    [String(audit.heroLinks[1]).endsWith("/releases/latest"), "cross-platform release-page CTA is second"],
   ];
 
   if (viewport.width <= 390) {
@@ -540,10 +545,10 @@ async function main() {
     // The landing page and the task page share the header, buttons, and
     // stylesheet, so the same audit applies to both.
     const pages = [
-      { name: "", path: "" },
-      { name: "task page ", path: "open-md-files-on-windows/", capture: "task-" },
-      { name: "mermaid page ", path: "view-mermaid-diagrams-offline/", capture: "mermaid-" },
-      { name: "for IT page ", path: "for-it/", capture: "for-it-" },
+      { name: "", path: "", storeCampaign: "leanmark-hero" },
+      { name: "task page ", path: "open-md-files-on-windows/", capture: "task-", storeCampaign: "leanmark-page" },
+      { name: "mermaid page ", path: "view-mermaid-diagrams-offline/", capture: "mermaid-", storeCampaign: "leanmark-page" },
+      { name: "for IT page ", path: "for-it/", capture: "for-it-", storeCampaign: "leanmark-page" },
     ];
 
     for (const page of pages) {
@@ -567,7 +572,8 @@ async function main() {
         });
         await waitForDocument(client);
         const audit = await evaluate(client, PAGE_AUDIT_EXPRESSION);
-        assertAudit(page.name + viewport.name, viewport, audit);
+        assertAudit(
+          page.name + viewport.name, viewport, audit, page.storeCampaign);
         if (captureRoot) {
           const screenshot = await client.send("Page.captureScreenshot", {
             captureBeyondViewport: true,
