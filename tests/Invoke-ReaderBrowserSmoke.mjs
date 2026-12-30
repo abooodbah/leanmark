@@ -1792,6 +1792,41 @@ async function checkPlaces(client, origin) {
   check(after.text === before.text &&
     Math.abs(after.offset / after.height - before.offset / before.height) < 0.05,
     "the place holds in another window size, zoom and theme " + JSON.stringify({ before, after }));
+
+  // Older engines (Chrome before 128, and WebKit) give the boxes of zoomed
+  // elements in the element's own pixels, so 150% does not show in them.
+  // `top` measures what is on screen with the engine's own answer.
+  await load({ zoom: 150, width: "full" });
+  await client.evaluate(`(function () {
+    var real = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function () {
+      var box = real.call(this);
+      if (window.__realBoxes || !this.closest(".content-grid")) { return box; }
+      return new DOMRect(box.x / 1.5, box.y / 1.5, box.width / 1.5, box.height / 1.5);
+    };
+    return true;
+  }())`);
+  const realBoxes = (on) => client.evaluate("window.__realBoxes = " + on + "; true");
+  await deliver(documentMessage(placesDocument(), { place, theme: "dark" }));
+  await settle();
+  await realBoxes(true);
+  after = await top();
+  check(after.text === before.text &&
+    Math.abs(after.offset / after.height - before.offset / before.height) < 0.05,
+    "the place holds at another zoom in an engine with unzoomed boxes " +
+    JSON.stringify({ before, after }));
+  await clear();
+  await scrollTo("Week 9 Fixed paragraph 2", 0.4);
+  await realBoxes(false);
+  await waitFor(client, 'window.__posted.some(function (m) { return m.indexOf("place|") === 0; })',
+    "the reader to save the place in an engine with unzoomed boxes", 5);
+  const old = (await places()).pop().split("|")[2];
+  await load();
+  await deliver(documentMessage(placesDocument(), { place: old }));
+  await settle();
+  after = await top();
+  check(after.text.startsWith("Week 9 Fixed paragraph 2"),
+    "such an engine also saves the right place at 150% " + JSON.stringify(after));
   await viewport(1120, 780);
 
   // A window that changes size before the reader does anything keeps the place.
