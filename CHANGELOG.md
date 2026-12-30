@@ -5,6 +5,8 @@ versioning.
 
 ## Unreleased
 
+## [0.14.0] - 2026-12-30
+
 ### Added
 
 - A file opens where you stopped reading it, also after it was edited and in
@@ -415,6 +417,7 @@ versioning.
 - WebView2 keeps the package small but uses a browser-process memory footprint.
 - LeanMark reads Markdown; it does not edit or manage a document vault.
 
+[0.14.0]: https://github.com/abooodbah/leanmark/releases/tag/v0.14.0
 [0.13.1]: https://github.com/abooodbah/leanmark/releases/tag/v0.13.1
 [0.13.0]: https://github.com/abooodbah/leanmark/releases/tag/v0.13.0
 [0.12.0]: https://github.com/abooodbah/leanmark/releases/tag/v0.12.0
