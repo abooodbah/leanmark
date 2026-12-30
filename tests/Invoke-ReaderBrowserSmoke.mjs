@@ -1793,7 +1793,7 @@ async function checkPlaces(client, origin) {
     Math.abs(after.offset / after.height - before.offset / before.height) < 0.05,
     "the place holds in another window size, zoom and theme " + JSON.stringify({ before, after }));
 
-  // Older engines (Chrome before 128, and WebKit) give the boxes of zoomed
+  // Older engines (Chrome before 128) give the boxes of zoomed
   // elements in the element's own pixels, so 150% does not show in them.
   // `top` measures what is on screen with the engine's own answer.
   await load({ zoom: 150, width: "full" });

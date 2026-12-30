@@ -1250,6 +1250,18 @@
     return elements.chrome.getBoundingClientRect().bottom;
   }
 
+  // What a box in the document has to be multiplied with to be in pixels of
+  // the screen. Chrome before 128 gives the box of a zoomed
+  // element in the element's own pixels, as offsetWidth is; then it is the
+  // zoom. Newer engines give it as on screen.
+  function placeScale() {
+    if (zoomLevel === 1 || !supportsCssZoom || !elements.article.offsetWidth) {
+      return 1;
+    }
+    var ratio = elements.article.getBoundingClientRect().width / elements.article.offsetWidth;
+    return Math.abs(ratio - 1) < Math.abs(ratio - zoomLevel) ? zoomLevel : 1;
+  }
+
   // The first of `count` items, in document order, for which `after` holds.
   function firstAfter(count, after) {
     var low = 0;
@@ -1270,7 +1282,8 @@
       return "";
     }
     var index = placeSections();
-    var line = placeLine();
+    // The line in the pixels of the boxes it is compared with.
+    var line = placeLine() / placeScale();
     if (!index.blocks.length) {
       return "";
     }
@@ -1416,7 +1429,7 @@
       return;
     }
     var box = heldPlace.node.getBoundingClientRect();
-    var away = box.top + box.height * heldPlace.offset - placeLine();
+    var away = (box.top + box.height * heldPlace.offset) * placeScale() - placeLine();
     if (Math.abs(away) >= 1) {
       window.scrollBy(0, away);
     }
