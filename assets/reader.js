@@ -2870,18 +2870,36 @@
     selectTab(tabs[next].id, false);
   }
 
-  // Whether text inside the article takes the search colours of the article
-  // itself. An engine that cannot say so counts as one that does not.
+  // Text inside the article takes the search colours of the article itself.
+  // An engine that does not say so gets a rule for each element. The rule is
+  // not in reader.css: even switched off, the browser would try it on every
+  // element of every document.
   function setHighlightRules() {
+    if (!window.Highlight || !window.CSS || !CSS.highlights) {
+      return;
+    }
+    // Not in the reader pane: that is still hidden, and hidden text reports
+    // no inherited highlight.
+    var article = document.createElement("div");
+    article.className = "article";
     var probe = document.createElement("span");
-    elements.article.appendChild(probe);
+    article.appendChild(probe);
+    document.body.appendChild(article);
     var pseudo = "::highlight(leanmark-find)";
-    var own = window.getComputedStyle(elements.article, pseudo).backgroundColor;
+    var own = window.getComputedStyle(article, pseudo).backgroundColor;
     var inherited = window.getComputedStyle(probe, pseudo).backgroundColor;
-    probe.remove();
-    var plain = window.getComputedStyle(elements.article).backgroundColor;
-    document.documentElement.toggleAttribute("data-highlight-each",
-      !own || own === plain || inherited !== own);
+    var plain = window.getComputedStyle(article).backgroundColor;
+    article.remove();
+    if (own && own !== plain && inherited === own) {
+      return;
+    }
+    var sheet = new CSSStyleSheet();
+    sheet.replaceSync(
+      ".article *::highlight(leanmark-find)" +
+      "{background:var(--find);color:var(--find-text)}" +
+      ".article *::highlight(leanmark-find-current)" +
+      "{background:var(--find-current);color:var(--find-text)}");
+    document.adoptedStyleSheets = document.adoptedStyleSheets.concat(sheet);
   }
 
   function clearSearch() {

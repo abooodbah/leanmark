@@ -1628,17 +1628,14 @@ button {
 }
 
 /* The colours are inherited from the article, so the browser does not build
-   two more styles for every element of every document. An engine that does
-   not inherit them gets data-highlight-each from reader.js, and with it a
-   rule for each element. */
-.article::highlight(leanmark-find),
-:root[data-highlight-each] .article *::highlight(leanmark-find) {
+   two more styles for every element of every document. For an engine that
+   does not inherit them reader.js adds a rule for each element. */
+.article::highlight(leanmark-find) {
   background: var(--find);
   color: var(--find-text);
 }
 
-.article::highlight(leanmark-find-current),
-:root[data-highlight-each] .article *::highlight(leanmark-find-current) {
+.article::highlight(leanmark-find-current) {
   background: var(--find-current);
   color: var(--find-text);
 }

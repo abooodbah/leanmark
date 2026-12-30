@@ -518,18 +518,13 @@ const READ_THEME = `(function () {
     diagramLine: edge ? getComputedStyle(edge).stroke : "",
     colorScheme: rootStyle.colorScheme,
     wordmark: getComputedStyle(document.querySelector(".wordmark")).backgroundColor,
-    // On every element of the article, from the article's own colours or, in an
-    // engine that does not inherit them, from a rule for each element.
-    highlightShown: [false, true].map(function (each) {
-      var before = document.documentElement.hasAttribute("data-highlight-each");
-      document.documentElement.toggleAttribute("data-highlight-each", each || before);
-      var colors = new Set(Array.from(document.querySelectorAll("#article *"), function (node) {
+    // On every element of the article, inherited from the article.
+    highlightShown: Array.from(new Set(Array.from(
+      document.querySelectorAll("#article *"), function (node) {
         return getComputedStyle(node, "::highlight(leanmark-find)").backgroundColor + " " +
           getComputedStyle(node, "::highlight(leanmark-find-current)").backgroundColor;
-      }));
-      document.documentElement.toggleAttribute("data-highlight-each", before);
-      return Array.from(colors).join("/");
-    }),
+      }))).join("/"),
+    addedSheets: document.adoptedStyleSheets.length,
     highlightColors: Array.from(document.styleSheets).flatMap(function (sheet) {
       return Array.from(sheet.cssRules);
     }).filter(function (rule) {
@@ -2269,8 +2264,33 @@ async function run() {
       });
     }
     await client.send("Page.addScriptToEvaluateOnNewDocument", { source: HOST_STUB });
+
+    // An engine in which text does not inherit the find colours: the page adds
+    // a rule for each element of the article.
+    const each = await client.send("Page.addScriptToEvaluateOnNewDocument", { source: `
+      window.__style = window.getComputedStyle;
+      window.getComputedStyle = function (node, pseudo) {
+        return pseudo && node.tagName === "SPAN"
+          ? { backgroundColor: "rgba(0, 0, 0, 0)" }
+          : window.__style(node, pseudo);
+      };` });
     await client.send("Page.navigate", { url: origin + "/reader.html" });
     await waitFor(client, 'window.__posted && window.__posted.indexOf("ready") >= 0',
+      "the reader to report ready without inherited find colours");
+    const eachRules = await client.evaluate(`document.adoptedStyleSheets.flatMap(function (sheet) {
+      return Array.from(sheet.cssRules);
+    }).map(function (rule) {
+      return rule.selectorText + " " + rule.style.background + " " + rule.style.color;
+    })`);
+    check(JSON.stringify(eachRules) === JSON.stringify([
+      ".article ::highlight(leanmark-find) var(--find) var(--find-text)",
+      ".article ::highlight(leanmark-find-current) var(--find-current) var(--find-text)",
+    ]), "an engine that does not inherit the find colours gets a rule for each element " +
+      JSON.stringify(eachRules));
+    await client.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: each.identifier });
+
+    await client.send("Page.navigate", { url: origin + "/reader.html" });
+    await waitFor(client, 'window.__posted && window.__posted.indexOf("ready") >= 0 && !window.__style',
       "the reader to report ready");
 
     const deliver = (data) => client.evaluate(
@@ -2745,11 +2765,14 @@ async function run() {
     check(Object.keys(readings).every((name) =>
       readings[name].highlightColors.join() === "var(--find-text),var(--find-text)"),
       "find highlights take their text colour from the theme");
-    check(Object.values(readings).every((reading) => reading.highlightShown.every((shown) =>
-      shown.split("/").length === 1 && shown.split(") ").map(parseColor).join() ===
-        [reading.tokens["--find"], reading.tokens["--find-current"]].map(parseColor).join())),
+    check(Object.values(readings).every((reading) =>
+      reading.highlightShown.split("/").length === 1 &&
+      reading.highlightShown.split(") ").map(parseColor).join() ===
+        [reading.tokens["--find"], reading.tokens["--find-current"]].map(parseColor).join()),
       "every element of the document shows the find colours of the theme " +
         JSON.stringify(readings.light.highlightShown));
+    check(Object.values(readings).every((reading) => reading.addedSheets === 0),
+      "an engine that inherits the find colours gets no rule for each element");
     check(["dim", "dusk"].every((name) =>
       parseColor(readings[name].wordmark).join() ===
         parseColor(readings[name].tokens["--text-primary"]).join()),
