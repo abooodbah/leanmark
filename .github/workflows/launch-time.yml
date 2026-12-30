@@ -32,8 +32,7 @@ permissions:
   contents: read
 
 jobs:
-  # Each part has a runner of its own: after about 55 launches in one session
-  # Windows refuses to start the next (0xC0000142).
+  # Each part has a runner of its own, so the parts run side by side.
   compare:
     name: Windows x64, ${{ matrix.part }}
     runs-on: windows-latest
