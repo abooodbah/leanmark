@@ -12,6 +12,12 @@ versioning.
   for the last 1,000 files. "Forget all reading positions" in the settings
   panel removes them. The rules are in `docs/reading-positions.md`.
 
+### Changed
+
+- Documents with many Mermaid diagrams finish drawing sooner. A diagram is
+  now measured apart from the document, so the document is not laid out again
+  for each label.
+
 ## [0.13.1] - 2026-12-23
 
 ### Changed

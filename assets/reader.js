@@ -2435,6 +2435,26 @@
     figure.append(heading, message);
   }
 
+  function placeDiagram(figure, rendered) {
+    if (rendered.error) {
+      renderDiagramError(figure, rendered.error + "Title", rendered.error + "Detail");
+      return;
+    }
+    figure.className = "diagram";
+    figure._leanmarkError = null;
+    figure.innerHTML = rendered.svg;
+    var svg = figure.querySelector("svg");
+    if (svg) {
+      svg.setAttribute("role", "img");
+      svg.setAttribute("aria-label", t("diagram.label"));
+      svg.removeAttribute("height");
+      setExpandable(figure, true);
+    }
+    if (typeof rendered.bindFunctions === "function") {
+      rendered.bindFunctions(figure);
+    }
+  }
+
   async function renderDiagrams() {
     var figures = Array.from(elements.article.querySelectorAll(".diagram"))
       .filter(function (figure) {
@@ -2467,38 +2487,41 @@
       }
       mermaid.initialize(diagramConfig);
 
-      for (var index = 0; index < figures.length; index += 1) {
-        var figure = figures[index];
-        var source = figure._leanmarkSource;
-        if (source.length > 100000) {
-          renderDiagramError(figure, "diagram.tooLargeTitle", "diagram.tooLargeDetail");
-          continue;
-        }
-        try {
-          var rendered = await mermaid.render(
-            "leanmark-diagram-" + generation + "-" + index,
-            source
-          );
-          if (generation !== diagramGeneration || !figure.isConnected) {
+      // Mermaid measures its labels as it draws, and each measurement lays the
+      // page out again if anything changed since the last. So it draws in an
+      // area of its own that nothing else depends on, and the finished
+      // diagrams go into the document together, not each before the next is
+      // measured. The browser paints nothing between them either way.
+      var workspace = document.createElement("div");
+      workspace.className = "diagram-workspace";
+      document.body.appendChild(workspace);
+      var drawn = [];
+      try {
+        for (var index = 0; index < figures.length; index += 1) {
+          var source = figures[index]._leanmarkSource;
+          if (source.length > 100000) {
+            drawn.push({ error: "diagram.tooLarge" });
+            continue;
+          }
+          try {
+            drawn.push(await mermaid.render(
+              "leanmark-diagram-" + generation + "-" + index,
+              source,
+              workspace
+            ));
+          } catch (_diagramError) {
+            drawn.push({ error: "diagram.failed" });
+          }
+          if (generation !== diagramGeneration) {
             return;
           }
-          figure.className = "diagram";
-          figure._leanmarkError = null;
-          figure.innerHTML = rendered.svg;
-          var svg = figure.querySelector("svg");
-          if (svg) {
-            svg.setAttribute("role", "img");
-            svg.setAttribute("aria-label", t("diagram.label"));
-            svg.removeAttribute("height");
-            setExpandable(figure, true);
-          }
-          if (typeof rendered.bindFunctions === "function") {
-            rendered.bindFunctions(figure);
-          }
-        } catch (_diagramError) {
-          renderDiagramError(figure, "diagram.failedTitle", "diagram.failedDetail");
         }
+      } finally {
+        workspace.remove();
       }
+      figures.forEach(function (figure, index) {
+        placeDiagram(figure, drawn[index]);
+      });
     } catch (_loadError) {
       figures.forEach(function (figure) {
         renderDiagramError(figure, "diagram.unavailableTitle", "diagram.unavailableDetail");

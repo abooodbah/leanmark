@@ -2286,7 +2286,8 @@ async function run() {
       var b = button.getBoundingClientRect();
       var f = figure.getBoundingClientRect();
       return {
-        diagramFrames: article.querySelectorAll(".figure-frame-diagram[data-expandable]").length,
+        diagramWorkspaces: document.querySelectorAll(".diagram-workspace").length,
+      diagramFrames: article.querySelectorAll(".figure-frame-diagram[data-expandable]").length,
         imageFrames: article.querySelectorAll(".figure-frame-image").length,
         expandableImages: article.querySelectorAll(".figure-frame-image[data-expandable]").length,
         visibleButtons: Array.from(article.querySelectorAll(".expand-figure")).filter(function (node) {
@@ -2303,6 +2304,8 @@ async function run() {
       };
     }())`);
     check(layout.diagramFrames === 1, "a rendered diagram gets an expand button");
+    check(layout.diagramWorkspaces === 0,
+      "the area Mermaid draws in is gone once the diagrams are in the page");
     // Five boxes in one row: if Mermaid measured its labels mid-transition,
     // this comes out roughly square instead of several times wider than tall.
     const shape = await client.evaluate(
