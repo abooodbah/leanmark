@@ -456,6 +456,9 @@ browser-free renderer, or a claim to the lowest possible RAM use.
   the rendered page.
 - On Windows, every Markdown file you open joins the running window as a tab.
   Background tabs keep no rendered page and are read again when selected.
+- A file opens where you stopped reading it, also after it was edited
+  ([how the place is found](docs/reading-positions.md)). Only this device
+  knows the place, and one button in Settings forgets them all.
 - Live refresh after a save while retaining the last complete render and
   approximate reading position.
 - Support for <code>.md</code>, <code>.markdown</code>, <code>.mdown</code>,
@@ -493,6 +496,13 @@ Narrow. The update check's choice, the time of its last check, and a version
 you dismissed are saved beside them (`UpdateCheck`, `UpdateCheckLast`,
 `UpdateDismissed`; `[Updates]` `Check`, `LastCheck`, `Dismissed`;
 `LeanMarkUpdateCheck`, `LeanMarkUpdateCheckLast`, `LeanMarkUpdateDismissed`).
+
+The reading positions are in one small file, `places.txt`: in
+`%LOCALAPPDATA%\LeanMark` on Windows, `~/.local/state/leanmark` on Linux, and
+`~/Library/Application Support/LeanMark` on macOS. It holds a hash of each
+file's path and a place made of numbers and hashes, for the last 1,000 files.
+It holds no names and no text. **Forget all reading positions** in the
+settings panel removes it.
 
 In the figure viewer, opened with a figure's expand button:
 
@@ -634,6 +644,11 @@ Private vulnerability reports follow
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
+LeanMark saves your settings and where you stopped in each file on your own
+device. The reading positions contain hashes and numbers, not file names or
+text, and are never sent anywhere. You can remove them in the settings panel
+([docs/reading-positions.md](docs/reading-positions.md)).
+
 LeanMark opens an external link only when you click it, and then hands it to
 the operating system. On Windows, LeanMark displays documents through
 Microsoft's Edge WebView2 runtime, which Microsoft installs and updates and
@@ -654,6 +669,10 @@ The runtime's own network use is governed by the
   administrator shell.
 - Linux: <code>sudo apt remove leanmark</code>.
 - macOS: move <code>LeanMark.app</code> to the Trash.
+
+The Windows uninstaller also removes the settings and the reading positions.
+On Linux and macOS, and with a portable copy, they stay. Use **Forget all
+reading positions** in the settings panel first if you want them gone.
 
 ## Source builds
 

@@ -1824,6 +1824,10 @@ button {
   line-height: 1.45;
 }
 
+#clearPlaces {
+  margin-top: var(--space-2);
+}
+
 .settings-version {
   margin: var(--space-5) 0 0;
   color: var(--text-secondary);

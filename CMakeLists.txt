@@ -23,6 +23,7 @@ include(GNUInstallDirs)
 
 add_library(leanmark_core STATIC
   src/core/MarkdownCore.cpp
+  src/core/Places.cpp
   third_party/md4c/entity.c
   third_party/md4c/md4c.c
   third_party/md4c/md4c-html.c)

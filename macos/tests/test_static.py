@@ -36,6 +36,8 @@ def main() -> int:
         mac / "scripts" / "package-macos.sh",
         root / "src" / "core" / "MarkdownCore.h",
         root / "src" / "core" / "MarkdownCore.cpp",
+        root / "src" / "core" / "Places.h",
+        root / "src" / "core" / "Places.cpp",
         root / "scripts" / "stage-runtime-assets.mjs",
     ]
     missing = [str(path.relative_to(root)) for path in required if not path.is_file()]

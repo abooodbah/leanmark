@@ -3,11 +3,13 @@
 #import "LMDocument.h"
 #import "LMDocumentWindowController.h"
 
+#include "core/Places.h"
 #include "core/UpdateCheck.h"
 
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <filesystem>
 #include <optional>
 #include <string>
 
@@ -72,6 +74,9 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
     if (self != nil) {
         _updateDismissed = @"";
         [self parseCommandLine];
+        if (self.testScriptPath != nil) {
+            _updateTestHook = YES;
+        }
         [self loadUpdateValues];
     }
     return self;
@@ -79,6 +84,25 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
 
 - (BOOL)smokeTesting {
     return _smokeTesting;
+}
+
+- (NSString *)testScriptPath {
+    NSString *path = NSProcessInfo.processInfo.environment[@"LEANMARK_TEST_SCRIPT"];
+    return path.length > 0 ? path : nil;
+}
+
+- (NSString *)placesPath {
+    NSString *test = NSProcessInfo.processInfo.environment[@"LEANMARK_TEST_PLACES"];
+    NSURL *support = [NSFileManager.defaultManager
+        URLsForDirectory:NSApplicationSupportDirectory
+               inDomains:NSUserDomainMask].firstObject;
+    NSString *user = [support.path stringByAppendingPathComponent:@"LeanMark/places.txt"];
+    const std::filesystem::path file = leanmark::core::PlacesFile(
+        _updateRules.values != leanmark::update::UpdateValues::UserSettings,
+        test.length > 0 ? test.fileSystemRepresentation : "",
+        user != nil ? user.fileSystemRepresentation : "");
+    return file.empty() ? nil : [NSFileManager.defaultManager
+        stringWithFileSystemRepresentation:file.c_str() length:file.native().size()];
 }
 
 - (void)parseCommandLine {

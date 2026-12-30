@@ -3,6 +3,15 @@
 All notable LeanMark changes are recorded here. The project follows semantic
 versioning.
 
+## Unreleased
+
+### Added
+
+- A file opens where you stopped reading it, also after it was edited and in
+  a window of another size. Only hashes and numbers are saved, on this device,
+  for the last 1,000 files. "Forget all reading positions" in the settings
+  panel removes them. The rules are in `docs/reading-positions.md`.
+
 ## [0.13.1] - 2026-12-23
 
 ### Changed

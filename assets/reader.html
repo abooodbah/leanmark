@@ -293,6 +293,13 @@
         <p id="settingsUpdateNote" class="settings-note" data-i18n="settings.updateNote">LeanMark asks GitHub (api.github.com) for the number of its latest release. GitHub sees your IP address. Off unless you turn it on.</p>
       </fieldset>
 
+      <!-- Shown when the host remembers reading positions. -->
+      <div id="placesGroup" class="settings-group" role="group" aria-labelledby="placesLabel" aria-describedby="placesNote" hidden>
+        <span id="placesLabel" class="settings-label" data-i18n="places.label">Reading positions</span>
+        <p id="placesNote" class="settings-note" data-i18n="places.note">LeanMark remembers where you stopped in each document, on this device only. It keeps no text from the documents.</p>
+        <button id="clearPlaces" class="button button-ghost" type="button" data-i18n="places.clear">Forget all reading positions</button>
+      </div>
+
       <h3 class="settings-label" data-i18n="settings.shortcuts">Keyboard shortcuts</h3>
       <div id="shortcutList" class="shortcut-list"></div>
 

@@ -1,5 +1,7 @@
 #include "LinuxApp.h"
 
+#include "core/Places.h"
+
 #include <gio/gio.h>
 #include <libsoup/soup.h>
 
@@ -131,6 +133,10 @@ std::filesystem::path SettingsFilePath() {
     return std::filesystem::path(g_get_user_config_dir()) / "leanmark" /
            "settings.ini";
 }
+
+// The remembered reading positions (docs/reading-positions.md) are state, not
+// settings, so they go to the user's state directory.
+std::filesystem::path PlacesFilePath();
 
 // The optional update check is per process: GApplication runs every window
 // in one process, so one check serves them all and its notice goes to each
@@ -517,7 +523,11 @@ void LinuxApp::NavigateToReader() {
 
 void LinuxApp::OpenDocument(
     const std::filesystem::path& path,
-    bool automaticReload) {
+    bool automaticReload,
+    bool atTop) {
+    if (!automaticReload) {
+        openAtTop_ = atTop;
+    }
     if (!core::IsSupportedMarkdownPath(path)) {
         if (automaticReload) {
             SendStatus("LeanMark only reloads Markdown files.", "warning");
@@ -671,6 +681,13 @@ void LinuxApp::SendCurrentView() {
     json += std::to_string(document_.sourceBytes);
     json += ",\"hasMermaid\":";
     json += document_.hasMermaid ? "true" : "false";
+    const auto places = PlacesFilePath();
+    if (!places.empty()) {
+        const std::string key = core::PlaceKey(document_.path.string());
+        json += ",\"placeKey\":\"" + key + "\",\"place\":\"";
+        json += openAtTop_ ? std::string() : core::ReadPlace(places, key);
+        json += "\"";
+    }
     json += ",\"html\":\"";
     core::AppendJsonString(json, document_.html);
     json += "\"}";
@@ -721,7 +738,8 @@ void LinuxApp::HandleMessage(std::string_view message) {
             core::TextWidthName(width_) + "\",\"version\":\"" +
             core::EscapeJsonString(LEANMARK_VERSION) +
             "\",\"updateCheck\":{\"available\":true,\"enabled\":" +
-            (Updates().enabled ? "true" : "false") + "}}");
+            (Updates().enabled ? "true" : "false") + "},\"places\":" +
+            (PlacesFilePath().empty() ? "false" : "true") + "}");
         SendCurrentView();
         SendUpdate();
         if (smokeTest_) {
@@ -760,6 +778,24 @@ void LinuxApp::HandleMessage(std::string_view message) {
         std::fflush(stdout);
         if (message == "test|quit") {
             g_application_quit(G_APPLICATION(application_));
+        }
+        return;
+    }
+    if (StartsWithInsensitive(message, "place|")) {
+        std::string key;
+        std::string place;
+        const auto places = PlacesFilePath();
+        if (!places.empty() && core::ParsePlaceMessage(message.substr(6), key, place)) {
+            core::SavePlace(places, key, place, static_cast<std::uint64_t>(std::time(nullptr)));
+        }
+        return;
+    }
+    if (message == "places-clear") {
+        const auto places = PlacesFilePath();
+        if (!places.empty() && core::ForgetPlaces(places)) {
+            SendJson("{\"type\":\"placesCleared\"}");
+        } else {
+            SendStatus("LeanMark could not remove the reading positions.", "error");
         }
         return;
     }
@@ -951,6 +987,9 @@ void LinuxApp::HandleLink(std::string_view hrefView) {
     }
 
     std::string pathPart = href;
+    const std::size_t fragment = pathPart.find('#');
+    const bool toHeading =
+        fragment != std::string::npos && fragment + 1 < pathPart.size();
     const std::size_t extra = pathPart.find_first_of("?#");
     if (extra != std::string::npos) {
         pathPart.resize(extra);
@@ -986,7 +1025,7 @@ void LinuxApp::HandleLink(std::string_view hrefView) {
         SendStatus("That linked Markdown file could not be found.", "warning");
         return;
     }
-    OpenDocument(resolved);
+    OpenDocument(resolved, false, toHeading);
 }
 
 void LinuxApp::LoadSettings() {
@@ -1133,6 +1172,14 @@ bool SaveUpdateDismissed() {
     return WriteUpdateValue([](GKeyFile* file) {
         g_key_file_set_string(file, "Updates", "Dismissed", Updates().dismissed.c_str());
     });
+}
+
+std::filesystem::path PlacesFilePath() {
+    const char* test = g_getenv("LEANMARK_TEST_PLACES");
+    return core::PlacesFile(
+        Updates().rules.values != update::UpdateValues::UserSettings,
+        test != nullptr ? test : "",
+        std::filesystem::path(g_get_user_state_dir()) / "leanmark" / "places.txt");
 }
 
 }  // namespace

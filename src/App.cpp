@@ -1,5 +1,6 @@
 #include "App.h"
 #include "core/MarkdownCore.h"
+#include "core/Places.h"
 #include "resource.h"
 
 #include <WebView2EnvironmentOptions.h>
@@ -110,6 +111,19 @@ bool SamePath(const std::wstring& left, const std::wstring& right) {
                left.c_str(), static_cast<int>(left.size()),
                right.c_str(), static_cast<int>(right.size()),
                TRUE) == CSTR_EQUAL;
+}
+
+// The remembered place's key: one for every spelling SamePath calls equal.
+std::string PlaceKeyForPath(const std::wstring& path) {
+    std::wstring folded(path.size(), L'\0');
+    const int length = static_cast<int>(path.size());
+    if (length == 0 ||
+        LCMapStringEx(
+            LOCALE_NAME_INVARIANT, LCMAP_UPPERCASE, path.c_str(), length,
+            folded.data(), length, nullptr, nullptr, 0) != length) {
+        folded = path;
+    }
+    return leanmark::core::PlaceKey(leanmark::WideToUtf8(folded));
 }
 
 bool IsSupportedMarkdownPath(const std::filesystem::path& path) {
@@ -1261,7 +1275,8 @@ LeanMarkApp::Tab* LeanMarkApp::ActiveTab() {
     return activeTab_ == 0 ? nullptr : FindTab(activeTab_);
 }
 
-void LeanMarkApp::OpenDocuments(const std::vector<std::wstring>& paths) {
+void LeanMarkApp::OpenDocuments(
+    const std::vector<std::wstring>& paths, bool atTop) {
     // Tabs are created from their paths alone. Only the tab that ends up active
     // is read and rendered, so opening twenty files costs one render.
     unsigned selected = 0;
@@ -1280,6 +1295,7 @@ void LeanMarkApp::OpenDocuments(const std::vector<std::wstring>& paths) {
         const std::filesystem::path filePath(path);
         tab.fileName = filePath.filename().wstring();
         tab.directory = filePath.parent_path().wstring();
+        tab.atTop = atTop;
         tabs_.push_back(std::move(tab));
         selected = tabs_.back().id;
     }
@@ -1288,7 +1304,8 @@ void LeanMarkApp::OpenDocuments(const std::vector<std::wstring>& paths) {
     }
 }
 
-void LeanMarkApp::OpenInTab(const std::wstring& requested, OpenMode mode) {
+void LeanMarkApp::OpenInTab(
+    const std::wstring& requested, OpenMode mode, bool atTop) {
     const std::wstring path = leanmark::CanonicalPath(requested);
     if (const Tab* existing = FindTabByPath(path)) {
         ActivateTab(existing->id);
@@ -1296,7 +1313,7 @@ void LeanMarkApp::OpenInTab(const std::wstring& requested, OpenMode mode) {
     }
     Tab* active = ActiveTab();
     if (mode == OpenMode::NewTab || active == nullptr) {
-        OpenDocuments({path});
+        OpenDocuments({path}, atTop);
         return;
     }
 
@@ -1307,6 +1324,7 @@ void LeanMarkApp::OpenInTab(const std::wstring& requested, OpenMode mode) {
     active->ok = false;
     active->loaded = {};
     active->pending = {};
+    active->atTop = atTop;
     UpdateTitle();
     SendTabs();
     ShowActiveTab();
@@ -1650,7 +1668,7 @@ void LeanMarkApp::SendEmpty() {
 }
 
 void LeanMarkApp::SendDocument(
-    const Tab& tab, leanmark::RenderedDocument&& document) {
+    Tab& tab, leanmark::RenderedDocument&& document) {
     if (webView_ == nullptr || !readerReady_) {
         return;
     }
@@ -1676,6 +1694,13 @@ void LeanMarkApp::SendDocument(
     json += std::to_string(document.sourceBytes);
     json += ",\"hasMermaid\":";
     json += document.hasMermaid ? "true" : "false";
+    if (const auto places = PlacesFile(); !places.empty()) {
+        const std::string key = PlaceKeyForPath(tab.path);
+        json += ",\"placeKey\":\"" + key + "\",\"place\":\"";
+        json += tab.atTop ? std::string() : leanmark::core::ReadPlace(places, key);
+        json += "\"";
+    }
+    tab.atTop = false;
     json += ",\"html\":\"";
     leanmark::core::AppendJsonString(json, document.html);
     json += "\"}";
@@ -1767,7 +1792,7 @@ void LeanMarkApp::HandleWebMessage(
             host += updateEnabled_ ? "true" : "false";
             host += "}";
         }
-        host += "}";
+        host += PlacesFile().empty() ? ",\"places\":false}" : ",\"places\":true}";
         PostJson(std::move(host));
         SendTabs();
         ShowActiveTab();
@@ -1794,6 +1819,14 @@ void LeanMarkApp::HandleWebMessage(
     }
     if (StartsWithInsensitive(message, L"dismiss-update|")) {
         DismissUpdate(std::wstring_view(message).substr(15));
+        return;
+    }
+    if (StartsWithInsensitive(message, L"place|")) {
+        HandlePlace(std::wstring_view(message).substr(6));
+        return;
+    }
+    if (message == L"places-clear") {
+        ForgetPlaces();
         return;
     }
     if (message == L"open-file") {
@@ -1897,6 +1930,9 @@ void LeanMarkApp::HandleLink(const std::wstring& href, OpenMode mode) {
     }
 
     std::wstring pathPart = href;
+    const std::size_t fragment = pathPart.find(L'#');
+    const bool toHeading =
+        fragment != std::wstring::npos && fragment + 1 < pathPart.size();
     const std::size_t extra = pathPart.find_first_of(L"?#");
     if (extra != std::wstring::npos) {
         pathPart.resize(extra);
@@ -1929,7 +1965,34 @@ void LeanMarkApp::HandleLink(const std::wstring& href, OpenMode mode) {
         SendStatus(L"That linked Markdown file could not be found.", "warning");
         return;
     }
-    OpenInTab(resolved.wstring(), mode);
+    OpenInTab(resolved.wstring(), mode, toHeading);
+}
+
+std::filesystem::path LeanMarkApp::PlacesFile() const {
+    return leanmark::core::PlacesFile(
+        updateRules_.values != leanmark::update::UpdateValues::UserSettings,
+        std::filesystem::path(EnvironmentValue(L"LEANMARK_TEST_PLACES")),
+        std::filesystem::path(LocalAppDataDirectory()) / L"LeanMark" / L"places.txt");
+}
+
+void LeanMarkApp::HandlePlace(std::wstring_view arguments) {
+    std::string key;
+    std::string place;
+    const auto places = PlacesFile();
+    if (!places.empty() && leanmark::core::ParsePlaceMessage(
+                               leanmark::WideToUtf8(arguments), key, place)) {
+        leanmark::core::SavePlace(
+            places, key, place, static_cast<std::uint64_t>(std::time(nullptr)));
+    }
+}
+
+void LeanMarkApp::ForgetPlaces() {
+    const auto places = PlacesFile();
+    if (!places.empty() && leanmark::core::ForgetPlaces(places)) {
+        PostJson("{\"type\":\"placesCleared\"}");
+    } else {
+        SendStatus(L"LeanMark could not remove the reading positions.", "error");
+    }
 }
 
 void LeanMarkApp::HandleCopySource(const std::wstring& arguments) {

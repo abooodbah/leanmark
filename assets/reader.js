@@ -44,6 +44,10 @@
         "settings.updates": "Updates",
         "settings.updateCheck": "Check for a new version once a day",
         "settings.updateNote": "LeanMark asks GitHub (api.github.com) for the number of its latest release. GitHub sees your IP address. Off unless you turn it on.",
+        "places.label": "Reading positions",
+        "places.note": "LeanMark remembers where you stopped in each document, on this device only. It keeps no text from the documents.",
+        "places.clear": "Forget all reading positions",
+        "places.cleared": "LeanMark forgot all reading positions.",
         "settings.version": "LeanMark {version}",
         "update.label": "New version",
         "update.available": "Version {version} is available.",
@@ -181,6 +185,10 @@
         "settings.updates": "更新",
         "settings.updateCheck": "每天检查一次是否有新版本",
         "settings.updateNote": "LeanMark 会向 GitHub（api.github.com）查询最新发布的版本号。GitHub 会看到你的 IP 地址。除非你打开此选项，否则不会检查。",
+        "places.label": "阅读位置",
+        "places.note": "LeanMark 会记住你在每个文档中读到的位置，只保存在这台设备上，不保存文档中的任何文字。",
+        "places.clear": "清除所有阅读位置",
+        "places.cleared": "LeanMark 已清除所有阅读位置。",
         "settings.version": "LeanMark {version}",
         "update.label": "新版本",
         "update.available": "版本 {version} 已发布。",
@@ -318,6 +326,10 @@
         "settings.updates": "更新",
         "settings.updateCheck": "新しいバージョンを 1 日に 1 回確認する",
         "settings.updateNote": "LeanMark は GitHub（api.github.com）に最新リリースのバージョン番号を問い合わせます。GitHub にはあなたの IP アドレスが伝わります。オンにしない限り確認しません。",
+        "places.label": "読書位置",
+        "places.note": "LeanMark はドキュメントごとに読みかけの位置を記憶します。保存先はこのデバイスだけで、ドキュメントの文章は保存しません。",
+        "places.clear": "すべての読書位置を消去",
+        "places.cleared": "LeanMark はすべての読書位置を消去しました。",
         "settings.version": "LeanMark {version}",
         "update.label": "新しいバージョン",
         "update.available": "バージョン {version} が公開されています。",
@@ -455,6 +467,10 @@
         "settings.updates": "Обновления",
         "settings.updateCheck": "Проверять наличие новой версии раз в день",
         "settings.updateNote": "LeanMark запрашивает у GitHub (api.github.com) номер последнего выпуска. GitHub видит ваш IP-адрес. По умолчанию выключено.",
+        "places.label": "Места чтения",
+        "places.note": "LeanMark запоминает, где вы остановились в каждом документе, только на этом устройстве. Текст документов он не сохраняет.",
+        "places.clear": "Забыть все места чтения",
+        "places.cleared": "LeanMark забыл все места чтения.",
         "settings.version": "LeanMark {version}",
         "update.label": "Новая версия",
         "update.available": "Доступна версия {version}.",
@@ -571,6 +587,7 @@
         "Windows could not open the file picker.": "Windows 无法打开文件选择器。",
         "The file was moved or deleted. The last complete view is still shown.": "文件已被移动或删除。仍显示上一次的完整内容。",
         "Windows could not open that link.": "Windows 无法打开该链接。",
+        "LeanMark could not remove the reading positions.": "LeanMark 无法删除阅读位置。",
         "That local link is not a valid UTF-8 path.": "该本地链接不是有效的 UTF-8 路径。",
         "Absolute local links are blocked for safety.": "为安全起见，已阻止绝对路径的本地链接。",
         "LeanMark opens local Markdown links only. Images still display inside the document.": "LeanMark 只打开指向本地 Markdown 文件的链接。图片仍会显示在文档中。",
@@ -601,6 +618,7 @@
         "Windows could not open the file picker.": "Windows はファイルを選択する画面を開けませんでした。",
         "The file was moved or deleted. The last complete view is still shown.": "ファイルが移動または削除されました。前回の完全な表示を表示しています。",
         "Windows could not open that link.": "Windows はそのリンクを開けませんでした。",
+        "LeanMark could not remove the reading positions.": "LeanMark は読書位置を消去できませんでした。",
         "That local link is not a valid UTF-8 path.": "そのローカル リンクは有効な UTF-8 のパスではありません。",
         "Absolute local links are blocked for safety.": "安全のため、絶対パスのローカル リンクはブロックされます。",
         "LeanMark opens local Markdown links only. Images still display inside the document.": "LeanMark が開くのはローカルの Markdown へのリンクだけです。画像はドキュメント内に引き続き表示されます。",
@@ -631,6 +649,7 @@
         "Windows could not open the file picker.": "Windows не удалось открыть окно выбора файла.",
         "The file was moved or deleted. The last complete view is still shown.": "Файл перемещён или удалён. Показана последняя полная версия.",
         "Windows could not open that link.": "Windows не удалось открыть эту ссылку.",
+        "LeanMark could not remove the reading positions.": "LeanMark не удалось удалить места чтения.",
         "That local link is not a valid UTF-8 path.": "Эта локальная ссылка не является корректным путём в кодировке UTF-8.",
         "Absolute local links are blocked for safety.": "Из соображений безопасности абсолютные локальные ссылки заблокированы.",
         "LeanMark opens local Markdown links only. Images still display inside the document.": "LeanMark открывает только ссылки на локальные файлы Markdown. Изображения по-прежнему отображаются в документе.",
@@ -767,6 +786,8 @@
     settingsClose: document.getElementById("settingsClose"),
     settingsPanel: document.getElementById("settingsPanel"),
     settingsUpdateCheck: document.getElementById("settingsUpdateCheck"),
+    placesGroup: document.getElementById("placesGroup"),
+    clearPlaces: document.getElementById("clearPlaces"),
     settingsUpdates: document.getElementById("settingsUpdates"),
     settingsVersion: document.getElementById("settingsVersion"),
     settingsZoomIn: document.getElementById("settingsZoomIn"),
@@ -839,6 +860,16 @@
   var copyRequests = new Map();
   var nextCopyRequest = 0;
   var renderedHeadingCount = 0;
+  // The remembered reading position (docs/reading-positions.md): the key the
+  // host gave this document, the last place it knows, whether the reader has
+  // scrolled since, and, after opening at a place, the spot the page keeps
+  // at the top until the reader takes over.
+  var placeKey = "";
+  var knownPlace = "";
+  var placeMoved = false;
+  var placeTimer = 0;
+  var placeIndex = null;
+  var heldPlace = null;
   var progressFrame = 0;
   var settleTimer = 0;
   // "On this page": one entry per h2 and h3, in document order. The entry
@@ -1125,6 +1156,292 @@
     }
   }
 
+  // Reading positions --------------------------------------------------------
+  // A place is not a scroll offset: it names a section by its headings, a
+  // block in it, an entry in the block and how far down that is, so it holds
+  // in another window, text size or theme, and after the file was edited.
+  // docs/reading-positions.md has the format and the rules.
+
+  var placeUnits = "li, tr, p";
+  var placePattern = /^v1;(0|[0-9a-f]{8});(\d{1,7});(\d{1,7});(\d{1,7});(\d{1,4});(0|[0-9a-f]{8});(\d{1,7})$/;
+  var placeTextLimit = 200;
+  // Looking for moved text reads at most this many entries.
+  var placeSearchLimit = 20000;
+
+  // FNV-1a over UTF-16 units, as eight hexadecimal digits.
+  function textHash(text) {
+    var hash = 0x811c9dc5;
+    for (var index = 0; index < text.length; index += 1) {
+      hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193);
+    }
+    return ("0000000" + (hash >>> 0).toString(16)).slice(-8);
+  }
+
+  // The start of the text a node had in the file. What the page draws or
+  // writes there itself (typeset math, diagrams, messages) is left out, so the
+  // answer is the same before and after, and in every language.
+  function placeText(node) {
+    var diagram = node.querySelector(".diagram");
+    if (diagram) {
+      return (diagram._leanmarkSource || "").slice(0, placeTextLimit);
+    }
+    var walker = document.createTreeWalker(node, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: function (item) {
+        if (item.nodeType === Node.TEXT_NODE) {
+          return NodeFilter.FILTER_ACCEPT;
+        }
+        return item.matches("x-equation, svg, button, .blocked-image")
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_SKIP;
+      }
+    });
+    var text = "";
+    while (text.length < placeTextLimit && walker.nextNode()) {
+      text += walker.currentNode.data;
+    }
+    return text.slice(0, placeTextLimit).replace(/\s+/g, " ").trim();
+  }
+
+  // Short text says too little to be looked for.
+  function placeTextHash(node) {
+    var text = placeText(node);
+    return text.length < 16 ? "0" : textHash(text);
+  }
+
+  // The document's blocks and its sections, one per top-level heading. A
+  // section is named by its own heading and those above it, so the "Added" of
+  // two releases differ; equal names are counted. Built when first needed.
+  function placeSections() {
+    if (placeIndex) {
+      return placeIndex;
+    }
+    var blocks = Array.from(elements.article.children);
+    var sections = [{ start: 0, name: "0", occurrence: 0 }];
+    var above = [];
+    var counts = new Map();
+    blocks.forEach(function (block, index) {
+      if (!/^H[1-6]$/.test(block.tagName)) {
+        return;
+      }
+      above.length = Math.min(above.length, Number(block.tagName.charAt(1)) - 1);
+      above[Number(block.tagName.charAt(1)) - 1] = placeText(block);
+      var name = textHash(above.join("\n"));
+      var occurrence = counts.get(name) || 0;
+      counts.set(name, occurrence + 1);
+      sections.push({ start: index, name: name, occurrence: occurrence });
+    });
+    sections.forEach(function (section, index) {
+      section.end = index + 1 < sections.length ? sections[index + 1].start : blocks.length;
+    });
+    placeIndex = { blocks: blocks, sections: sections };
+    return placeIndex;
+  }
+
+  // Reading starts below the toolbar.
+  function placeLine() {
+    return elements.chrome.getBoundingClientRect().bottom;
+  }
+
+  // The first of `count` items, in document order, for which `after` holds.
+  function firstAfter(count, after) {
+    var low = 0;
+    var high = count;
+    while (low < high) {
+      var middle = (low + high) >> 1;
+      if (after(middle)) {
+        high = middle;
+      } else {
+        low = middle + 1;
+      }
+    }
+    return low;
+  }
+
+  function capturePlace() {
+    if (window.scrollY <= 1) {
+      return "";
+    }
+    var index = placeSections();
+    var line = placeLine();
+    if (!index.blocks.length) {
+      return "";
+    }
+    var block = Math.min(index.blocks.length - 1, firstAfter(index.blocks.length, function (at) {
+      return index.blocks[at].getBoundingClientRect().bottom > line + 1;
+    }));
+    var section = index.sections[firstAfter(index.sections.length, function (at) {
+      return index.sections[at].start > block;
+    }) - 1];
+    // Inside a list or table, the last entry that starts above the line, or
+    // the next one when that has ended.
+    var node = index.blocks[block];
+    var units = node.querySelectorAll(placeUnits);
+    var unit = firstAfter(units.length, function (at) {
+      return units[at].getBoundingClientRect().top > line + 1;
+    });
+    if (unit > 0 && unit < units.length &&
+        units[unit - 1].getBoundingClientRect().bottom <= line + 1) {
+      unit += 1;
+    }
+    if (unit > 0) {
+      node = units[unit - 1];
+    }
+    var box = node.getBoundingClientRect();
+    var offset = box.height > 0
+      ? Math.round(Math.max(0, Math.min(1, (line - box.top) / box.height)) * 1000)
+      : 0;
+    return ["v1", section.name, section.occurrence, block - section.start, unit, offset,
+      placeTextHash(node), block].join(";");
+  }
+
+  // The entry with this text nearest to `wanted`, among blocks from..to-1.
+  function findPlaceText(blocks, from, to, wanted, wantedUnit, hash) {
+    var left = placeSearchLimit;
+    for (var distance = 0; distance < to - from && left > 0; distance += 1) {
+      var around = distance ? [wanted + distance, wanted - distance] : [wanted];
+      for (var side = 0; side < around.length; side += 1) {
+        var at = around[side];
+        if (at < from || at >= to) {
+          continue;
+        }
+        var units = [blocks[at]].concat(Array.from(blocks[at].querySelectorAll(placeUnits)));
+        if (units[wantedUnit] && placeTextHash(units[wantedUnit]) === hash) {
+          return units[wantedUnit];
+        }
+        for (var unit = 0; unit < units.length && left > 0; unit += 1) {
+          left -= 1;
+          if (placeTextHash(units[unit]) === hash) {
+            return units[unit];
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  // Finds a saved place in the document on screen, which may have been edited
+  // since: the same text in the same section, else the same text anywhere
+  // when the section is gone, else the same block of the section, else the
+  // same block of the document. Null for a place that does not parse.
+  function resolvePlace(place) {
+    var match = typeof place === "string" && place.length <= 200 ? placePattern.exec(place) : null;
+    var index = placeSections();
+    var blocks = index.blocks;
+    if (!match || !blocks.length) {
+      return null;
+    }
+    var hash = match[6];
+    var unit = Number(match[4]);
+    var offset = Math.min(1, Number(match[5]) / 1000);
+    var sections = index.sections.filter(function (section) {
+      return section.name === match[1];
+    });
+    var section = sections[Math.min(Number(match[2]), sections.length - 1)];
+    var block = section
+      ? Math.min(section.start + Number(match[3]), Math.max(section.start, section.end - 1))
+      : Math.min(Number(match[7]), blocks.length - 1);
+    var node = null;
+    if (hash !== "0") {
+      if (section) {
+        node = findPlaceText(blocks, section.start, section.end, block, unit, hash);
+        for (var other = 0; !node && other < sections.length; other += 1) {
+          node = findPlaceText(blocks, sections[other].start, sections[other].end,
+            sections[other].start + Number(match[3]), unit, hash);
+        }
+      } else {
+        node = findPlaceText(blocks, 0, blocks.length, block, unit, hash);
+      }
+      if (node) {
+        return { node: node, offset: offset };
+      }
+    }
+    var units = blocks[block].querySelectorAll(placeUnits);
+    node = unit > 0 && units.length ? units[Math.min(unit, units.length) - 1] : blocks[block];
+    // Other text stands here now, so how far down it was means nothing.
+    return { node: node, offset: hash === "0" ? offset : 0 };
+  }
+
+  // Fonts, images, diagrams and a resized window change what is above the
+  // place, so it is put back until the reader scrolls, clicks or types.
+  function holdPlace(target) {
+    heldPlace = target;
+    unpinEvents.forEach(function (type) {
+      window.addEventListener(type, releasePlace, { capture: true, passive: true });
+    });
+    keepHeldPlace();
+  }
+
+  function keepHeldPlace() {
+    if (!heldPlace) {
+      return;
+    }
+    var box = heldPlace.node.getBoundingClientRect();
+    var away = box.top + box.height * heldPlace.offset - placeLine();
+    if (Math.abs(away) >= 1) {
+      window.scrollBy(0, away);
+    }
+    heldPlace.scrollY = window.scrollY;
+    heldPlace.height = elements.article.offsetHeight;
+  }
+
+  function releasePlace() {
+    if (!heldPlace) {
+      return;
+    }
+    heldPlace = null;
+    unpinEvents.forEach(function (type) {
+      window.removeEventListener(type, releasePlace, { capture: true, passive: true });
+    });
+  }
+
+  // A scroll without wheel, touch, pointer or key, such as a dragged scroll
+  // bar, also ends the hold. The browser's own correction for content that
+  // grew above does not.
+  function checkHeldPlace() {
+    if (heldPlace && Math.abs(window.scrollY - heldPlace.scrollY) > 2) {
+      if (elements.article.offsetHeight === heldPlace.height) {
+        releasePlace();
+        notePlaceMoved();
+      } else {
+        keepHeldPlace();
+      }
+    }
+  }
+
+  function notePlaceMoved() {
+    if (!placeKey || heldPlace) {
+      return;
+    }
+    placeMoved = true;
+    window.clearTimeout(placeTimer);
+    placeTimer = window.setTimeout(savePlace, 300);
+  }
+
+  // Tells the host the place once scrolling has stopped, or at once when the
+  // document is about to go. The key goes with it: the host may already be at
+  // another document.
+  function savePlace() {
+    window.clearTimeout(placeTimer);
+    placeTimer = 0;
+    if (!placeMoved || !placeKey || elements.readerPane.hidden) {
+      return;
+    }
+    placeMoved = false;
+    var place = capturePlace();
+    if (place !== knownPlace) {
+      knownPlace = place;
+      post("place|" + placeKey + "|" + place);
+    }
+  }
+
+  function clearPlaces() {
+    window.clearTimeout(placeTimer);
+    placeTimer = 0;
+    placeMoved = false;
+    knownPlace = "";
+    post("places-clear");
+  }
+
   function showReader() {
     elements.statePane.hidden = true;
     elements.readerPane.hidden = false;
@@ -1163,6 +1480,9 @@
   }
 
   function showState(kind, message, fileName) {
+    savePlace();
+    releasePlace();
+    placeKey = "";
     rememberScroll();
     closeViewer(false);
     clearSearch();
@@ -2203,7 +2523,20 @@
         keepPosition = true;
       }
     }
-    // A followed link replaces the document in the same tab: start at the top.
+    // A followed link replaces the document in the same tab: it starts at the
+    // place the host remembers for it, or at the top. A reload that comes
+    // before the reader moved starts at the remembered place again.
+    savePlace();
+    var place = keepPosition && !(sameDocument && heldPlace) ? "" : data.place;
+    releasePlace();
+    placeIndex = null;
+    placeMoved = false;
+    placeKey = typeof data.placeKey === "string" && /^[0-9a-f]{16}$/.test(data.placeKey)
+      ? data.placeKey
+      : "";
+    if (!sameDocument) {
+      knownPlace = typeof data.place === "string" ? data.place : "";
+    }
 
     closeViewer(false);
     clearSearch();
@@ -2233,7 +2566,10 @@
       data.hasMermaid ? "diagrams" : "ready";
 
     requestAnimationFrame(function () {
-      if (keepPosition) {
+      var target = place ? resolvePlace(place) : null;
+      if (target) {
+        holdPlace(target);
+      } else if (keepPosition) {
         scrollToRatio(ratio);
       } else {
         window.scrollTo(0, 0);
@@ -2244,7 +2580,9 @@
 
     if (data.hasMermaid) {
       renderDiagrams().then(function () {
-        if (keepPosition) {
+        if (heldPlace) {
+          keepHeldPlace();
+        } else if (keepPosition && !place) {
           scrollToRatio(ratio);
         }
         updateReadingProgress();
@@ -3062,6 +3400,7 @@
       hostVersion = typeof data.version === "string" ? data.version.slice(0, 20) : "";
       renderVersion();
       receiveUpdateCheck(data);
+      elements.placesGroup.hidden = data.places !== true;
       hostHasTabs = data.tabs === true;
       hostIsMac = data.platform === "macos";
       hostShortcuts = (Array.isArray(data.shortcuts) ? data.shortcuts.slice(0, 100) : [])
@@ -3093,6 +3432,8 @@
     } else if (data.type === "updateCheck") {
       // A host with several windows tells each one when the choice changes.
       receiveUpdateCheck({ updateCheck: data });
+    } else if (data.type === "placesCleared") {
+      showStatus(t("places.cleared"), "info");
     } else if (data.type === "status") {
       showStatus(interfaceStrings.hostText(language, data.message || ""), data.tone || "info");
     } else if (data.type === "theme") {
@@ -3797,6 +4138,7 @@
     if (!progressFrame) {
       progressFrame = requestAnimationFrame(function () {
         progressFrame = 0;
+        checkHeldPlace();
         updateReadingProgress();
         updateOutlineCurrent();
       });
@@ -3807,6 +4149,7 @@
   // jump moves headings without another scroll event.
   function handleScroll() {
     scheduleReadingProgress();
+    notePlaceMoved();
     window.clearTimeout(settleTimer);
     settleTimer = window.setTimeout(function () {
       settleTimer = 0;
@@ -3819,6 +4162,7 @@
   // move the headings without a scroll event.
   if (window.ResizeObserver) {
     new ResizeObserver(function () {
+      keepHeldPlace();
       scheduleReadingProgress();
       keepCodeCopyPlaced();
     }).observe(elements.article);
@@ -3832,8 +4176,18 @@
   elements.article.addEventListener("keydown", handleCodeTab);
   elements.codeCopyButton.addEventListener("keydown", handleCodeTab);
   elements.codeCopyButton.addEventListener("click", copyCode);
+  elements.clearPlaces.addEventListener("click", clearPlaces);
+  // The last place before the page goes; a host that ends at once has the one
+  // from the last pause.
+  window.addEventListener("pagehide", savePlace);
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden") {
+      savePlace();
+    }
+  });
   window.addEventListener("resize", function () {
     updateLayout();
+    keepHeldPlace();
     scheduleReadingProgress();
     if (viewerState && viewerState.mode === "fit") {
       setViewerScale(viewerFitScale(), "fit");

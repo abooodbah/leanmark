@@ -79,7 +79,7 @@ Copyright (c) 2026 Abdulfatah Bahbouh. Released under the MIT License.
 ## Additional information
 
 - Pricing: Free. No in-app purchases, no ads, no subscriptions.
-- Personal information: the app does not access, collect, or transmit personal information.
+- Personal information: the app does not access, collect, or transmit personal information. It saves settings and reading positions on the device only; the positions are hashes and numbers, without file names or text.
 - System requirements: Windows 10 version 1809 or later, or Windows 11, x64. Needs the Microsoft Edge WebView2 Runtime, which is part of Windows 11 and is installed on supported Windows 10 PCs by Windows Update.
 
 ## Screenshots

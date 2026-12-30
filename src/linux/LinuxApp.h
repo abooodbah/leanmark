@@ -54,7 +54,8 @@ private:
 
     void OpenDocument(
         const std::filesystem::path& path,
-        bool automaticReload = false);
+        bool automaticReload = false,
+        bool atTop = false);
     void OpenDocumentDialog();
     void WatchDocument();
     void ScheduleReload();
@@ -195,6 +196,8 @@ private:
     bool htmlReleased_ = false;
     bool readerReady_ = false;
     bool directOpenError_ = false;
+    // Opened through a link to a heading: the remembered place does not apply.
+    bool openAtTop_ = false;
     bool smokeTest_ = false;
     bool smokeComplete_ = false;
     int* smokeExitCode_ = nullptr;

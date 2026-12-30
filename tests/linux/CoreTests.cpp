@@ -1150,6 +1150,13 @@ void TestPlaces() {
     Expect(store.Serialize().size() <= core::kMaximumPlacesFileBytes,
         "a full store fits the file limit");
 
+    Expect(core::PlacesFile(false, "test.txt", "user.txt") == "user.txt" &&
+            core::PlacesFile(false, "", "user.txt") == "user.txt" &&
+            core::PlacesFile(true, "", "user.txt").empty() &&
+            core::PlacesFile(true, "test.txt", "user.txt") == "test.txt" &&
+            core::PlacesFile(true, "user", "user.txt") == "user.txt",
+        "only a normal launch uses the user's places");
+
     TemporaryDirectory temporary;
     const auto file = temporary.path / "state" / "places.txt";
     Expect(core::ReadPlace(file, key).empty(), "a missing store has no places");
