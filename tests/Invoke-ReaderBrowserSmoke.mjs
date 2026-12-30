@@ -518,10 +518,20 @@ const READ_THEME = `(function () {
     diagramLine: edge ? getComputedStyle(edge).stroke : "",
     colorScheme: rootStyle.colorScheme,
     wordmark: getComputedStyle(document.querySelector(".wordmark")).backgroundColor,
+    // On an element with a match, and on one without.
+    highlightShown: ["has-match", ""].map(function (name) {
+      var node = document.createElement("p");
+      node.className = name;
+      document.getElementById("article").appendChild(node);
+      var shown = getComputedStyle(node, "::highlight(leanmark-find)").backgroundColor + " " +
+        getComputedStyle(node, "::highlight(leanmark-find-current)").backgroundColor;
+      node.remove();
+      return shown;
+    }),
     highlightColors: Array.from(document.styleSheets).flatMap(function (sheet) {
       return Array.from(sheet.cssRules);
     }).filter(function (rule) {
-      return /^::highlight\\(leanmark-find(-current)?\\)$/.test(rule.selectorText || "");
+      return /^\\.has-match::highlight\\(leanmark-find(-current)?\\)/.test(rule.selectorText || "");
     }).map(function (rule) { return rule.style.color; })
   };
 }())`;
@@ -1644,6 +1654,345 @@ async function checkCodeCopy(client, origin) {
 // The page only shows what the host found and posts the reader's choices,
 // naming a version and never an address; the host makes the request and
 // opens the release page.
+// A long document for the reading positions: sections whose sub-headings
+// repeat, as in a changelog, a list, a table, a long code block, and a
+// diagram near the top.
+function placesDocument({ before = "", skip = () => false, sections = 12, diagram = true } = {}) {
+  const parts = ["<h1>Field notes</h1>", before];
+  if (diagram) {
+    parts.push('<pre><code class="language-mermaid">flowchart TD\n' +
+      "  A[Start] --&gt; B[Middle]\n  B --&gt; C[Next]\n  C --&gt; D[End]\n</code></pre>");
+  }
+  for (let section = 1; section <= sections; section += 1) {
+    if (skip(section)) {
+      continue;
+    }
+    parts.push("<h2>Week " + section + "</h2>");
+    for (const name of ["Added", "Fixed"]) {
+      parts.push("<h3>" + name + "</h3>");
+      for (let paragraph = 1; paragraph <= 4; paragraph += 1) {
+        parts.push(`<p>Week ${section} ${name} paragraph ${paragraph}. ` +
+          "The river was high in the morning and fell through the day, so the lower path opened again before dark. ".repeat(3) +
+          "</p>");
+      }
+    }
+    parts.push("<ul>" + Array.from({ length: 30 }, (_unused, item) =>
+      `<li>Week ${section} list entry number ${item + 1} with a few words</li>`).join("\n") + "</ul>");
+    parts.push("<table><thead><tr><th>Day</th><th>Level</th></tr></thead><tbody>" +
+      Array.from({ length: 20 }, (_unused, row) =>
+        `<tr><td>Week ${section} day ${row + 1}</td><td>${section * 100 + row}</td></tr>`).join("") +
+      "</tbody></table>");
+  }
+  return parts.join("\n");
+}
+
+// The remembered reading positions (docs/reading-positions.md).
+async function checkPlaces(client, origin) {
+  const KEY = "00112233445566ff";
+  const OTHER = "ffeeddccbbaa9988";
+  const viewport = (width, height) => client.send("Emulation.setDeviceMetricsOverride",
+    { width, height, deviceScaleFactor: 1, mobile: false });
+  const deliver = (message) => client.evaluate(
+    "window.LeanMarkHost.receive(" + JSON.stringify(message) + "); true");
+  const load = async (options = {}) => {
+    await client.send("Page.navigate", { url: origin + "/reader.html" });
+    await waitFor(client, 'window.__posted && window.__posted.indexOf("ready") >= 0',
+      "the reader to report ready for the reading positions");
+    await deliver({ type: "host", copySource: true, tabs: true, places: true,
+      zoom: options.zoom || 100, width: options.width || "narrow" });
+  };
+  const documentMessage = (html, extra = {}) => ({
+    type: "document", tabId: 1, theme: "light", fileName: "notes.md", path: "/fixtures/notes.md",
+    documentBaseUrl: "https://d1.doc.leanmark.invalid/", sourceBytes: 9000,
+    hasMermaid: html.includes("language-mermaid"), placeKey: KEY, place: "", html, ...extra,
+  });
+  const settle = async () => {
+    await waitFor(client, 'document.documentElement.dataset.renderState === "ready"',
+      "the document of the reading positions to render");
+    await client.evaluate("new Promise(function (done) { requestAnimationFrame(function () {" +
+      " requestAnimationFrame(function () { done(true); }); }); })");
+  };
+  // What a reader sees at the top: the text of the smallest block there, how
+  // far its top is from the toolbar, and the scroll position.
+  const TOP = `(function () {
+    var line = document.querySelector(".chrome").getBoundingClientRect().bottom;
+    var found = null;
+    document.querySelectorAll("#article h1, #article h2, #article h3, #article p, #article li, #article tr, #article pre, #article figure").forEach(function (node) {
+      var box = node.getBoundingClientRect();
+      if (!found && box.bottom > line + 2) {
+        found = { text: node.textContent.trim().slice(0, 40), offset: Math.round(box.top - line),
+          height: Math.round(box.height) };
+      }
+    });
+    found.scroll = Math.round(window.scrollY);
+    return found;
+  }())`;
+  const top = () => client.evaluate(TOP);
+  const places = () => client.evaluate(
+    'window.__posted.filter(function (m) { return m.indexOf("place|") === 0; })');
+  const clear = () => client.evaluate("window.__posted.length = 0; true");
+  // Scrolls as a reader does: a wheel turn, then the jump the test needs.
+  const scrollTo = async (text, inside = 0) => {
+    await client.evaluate(`(function () {
+      window.dispatchEvent(new WheelEvent("wheel", { deltaY: 1 }));
+      var line = document.querySelector(".chrome").getBoundingClientRect().bottom;
+      var node = Array.from(document.querySelectorAll("#article p, #article li, #article tr, #article h2, #article h3")).filter(
+        function (item) { return item.textContent.indexOf(${JSON.stringify(text)}) === 0; })[0];
+      var box = node.getBoundingClientRect();
+      window.scrollBy({ top: box.top - line + box.height * ${inside}, behavior: "instant" });
+      return true;
+    }())`);
+  };
+  const remembered = async (text, inside = 0) => {
+    await clear();
+    await scrollTo(text, inside);
+    await waitFor(client, 'window.__posted.some(function (m) { return m.indexOf("place|") === 0; })',
+      "the reader to save the place at " + text, 5);
+    const all = await places();
+    return all[all.length - 1].split("|")[2];
+  };
+
+  await viewport(1120, 780);
+  await load();
+  await clear();
+  await deliver(documentMessage(placesDocument()));
+  await settle();
+  await delay(700);
+  check((await places()).length === 0, "a document that was not scrolled saves no place");
+
+  await clear();
+  await scrollTo("Week 7 Fixed paragraph 3", 0.4);
+  await delay(900);
+  const saved = await places();
+  check(saved.length === 1 && saved[0].startsWith("place|" + KEY + "|v1;") &&
+    /^v1(;([0-9a-f]{8}|0));\d+;\d+;\d+;\d+;([0-9a-f]{8}|0);\d+$/.test(saved[0].split("|")[2]),
+    "scrolling saves one place once it stops " + JSON.stringify(saved));
+  check(!/week|fixed|notes|river/i.test(saved.join("")), "a saved place holds nothing from the text");
+  const before = await top();
+  const place = saved[0].split("|")[2];
+
+  await load();
+  const firstFrame = await client.evaluate("new Promise(function (done) {" +
+    "window.LeanMarkHost.receive(" + JSON.stringify(documentMessage(placesDocument(), { place })) + ");" +
+    "requestAnimationFrame(function () { done(window.scrollY); }); })");
+  check(firstFrame > 1000,
+    "the first frame already shows the remembered place (" + Math.round(firstFrame) + ")");
+  await clear();
+  await settle();
+  let after = await top();
+  check(after.text === before.text && Math.abs(after.offset - before.offset) <= 4,
+    "a document opens where it was left, also once its diagram is drawn " +
+    JSON.stringify({ before, after }));
+  await delay(700);
+  check((await places()).length === 0, "opening at a place does not save it again");
+
+  // Another window size, text size and width: the same text, not the same pixels.
+  await viewport(700, 600);
+  await load({ zoom: 150, width: "full" });
+  await deliver(documentMessage(placesDocument(), { place, theme: "dark" }));
+  await settle();
+  after = await top();
+  check(after.text === before.text &&
+    Math.abs(after.offset / after.height - before.offset / before.height) < 0.05,
+    "the place holds in another window size, zoom and theme " + JSON.stringify({ before, after }));
+
+  // Older engines (Chrome before 128) give the boxes of zoomed
+  // elements in the element's own pixels, so 150% does not show in them.
+  // `top` measures what is on screen with the engine's own answer.
+  await load({ zoom: 150, width: "full" });
+  await client.evaluate(`(function () {
+    var real = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function () {
+      var box = real.call(this);
+      if (window.__realBoxes || !this.closest(".content-grid")) { return box; }
+      return new DOMRect(box.x / 1.5, box.y / 1.5, box.width / 1.5, box.height / 1.5);
+    };
+    return true;
+  }())`);
+  const realBoxes = (on) => client.evaluate("window.__realBoxes = " + on + "; true");
+  await deliver(documentMessage(placesDocument(), { place, theme: "dark" }));
+  await settle();
+  await realBoxes(true);
+  after = await top();
+  check(after.text === before.text &&
+    Math.abs(after.offset / after.height - before.offset / before.height) < 0.05,
+    "the place holds at another zoom in an engine with unzoomed boxes " +
+    JSON.stringify({ before, after }));
+  await clear();
+  await scrollTo("Week 9 Fixed paragraph 2", 0.4);
+  await realBoxes(false);
+  await waitFor(client, 'window.__posted.some(function (m) { return m.indexOf("place|") === 0; })',
+    "the reader to save the place in an engine with unzoomed boxes", 5);
+  const old = (await places()).pop().split("|")[2];
+  await load();
+  await deliver(documentMessage(placesDocument(), { place: old }));
+  await settle();
+  after = await top();
+  check(after.text.startsWith("Week 9 Fixed paragraph 2"),
+    "such an engine also saves the right place at 150% " + JSON.stringify(after));
+  await viewport(1120, 780);
+
+  // A window that changes size before the reader does anything keeps the place.
+  await load();
+  await deliver(documentMessage(placesDocument(), { place }));
+  await settle();
+  await viewport(800, 780);
+  await settle();
+  after = await top();
+  check(after.text === before.text, "resizing before reading on keeps the place " + JSON.stringify(after));
+  await viewport(1120, 780);
+  await settle();
+
+  // Lists and tables: the entry, not only the block.
+  for (const text of ["Week 5 list entry number 22", "Week 9 day 14", "Week 3"]) {
+    await load();
+    await deliver(documentMessage(placesDocument()));
+    await settle();
+    const spot = await remembered(text);
+    await load();
+    await deliver(documentMessage(placesDocument(), { place: spot }));
+    await settle();
+    after = await top();
+    check(after.text.startsWith(text) && Math.abs(after.offset) <= 3,
+      "the place in \"" + text + "\" comes back " + JSON.stringify(after));
+  }
+
+  // The file changed while it was closed.
+  const edited = async (html, spot = place) => {
+    await load();
+    await deliver(documentMessage(html, { place: spot }));
+    await settle();
+    return top();
+  };
+  const extra = Array.from({ length: 40 }, (_unused, index) =>
+    `<p>New line ${index} that was not here before, long enough to be told apart from the others.</p>`).join("");
+  after = await edited(placesDocument({ before: "<h2>News</h2><h3>Fixed</h3>" + extra }));
+  check(after.text === before.text, "text added above does not move the place " + JSON.stringify(after));
+  after = await edited(placesDocument().replace("<p>Week 7 Fixed paragraph 1.", extra + "<p>Week 7 Fixed paragraph 1."));
+  check(after.text === before.text, "text added in the same section does not move it " + JSON.stringify(after));
+  after = await edited(placesDocument({ sections: 30 }));
+  check(after.text === before.text, "a document that grew at its end opens at the place " + JSON.stringify(after));
+  after = await edited(placesDocument().replace("<h2>Week 7</h2>", "<h2>Seventh week</h2>"));
+  check(after.text === before.text, "a renamed heading is found by the text under it " + JSON.stringify(after));
+  after = await edited(placesDocument().replace(/<p>Week 7 Fixed paragraph 3[^<]*<\/p>/,
+    "<p>Entirely rewritten words stand here now, and none of the old ones are left in this one.</p>"));
+  check(/^(Entirely rewritten|Week 7 Fixed)/.test(after.text),
+    "a rewritten paragraph opens at the same block of its section " + JSON.stringify(after));
+  after = await edited(placesDocument({ skip: (week) => week === 7 }));
+  check(/^Week (6|7|8)|^(Added|Fixed)/.test(after.text) && after.scroll > 1000,
+    "a removed section opens near the old place " + JSON.stringify(after));
+  after = await edited("<h1>Field notes</h1>\n<p>Almost everything was removed from this file.</p>");
+  check(after.scroll === 0, "a file that is now short opens without an error " + JSON.stringify(after));
+
+  for (const bad of ["x", "v1;0;0", "v9;0;0;50;0;0;0;50", "v1;zzzzzzzz;0;0;0;0;0;50", 7, null, "v1;" + "9;".repeat(400)]) {
+    await load();
+    await deliver(documentMessage(placesDocument({ diagram: false }), { place: bad }));
+    await settle();
+    after = await top();
+    if (after.scroll !== 0) {
+      check(false, "a malformed place opens the document at the top " + JSON.stringify({ bad, after }));
+    }
+  }
+  check(true, "a malformed place opens the document at the top");
+
+  // A host that sent no place chose the top: a link to a heading, a new file.
+  await load();
+  await deliver(documentMessage(placesDocument()));
+  await settle();
+  check((await top()).scroll === 0, "a document without a place opens at the top");
+
+  // A live reload keeps the position on screen, not the remembered one.
+  await scrollTo("Week 2 Added paragraph 2");
+  await delay(700);
+  const reading = await top();
+  await deliver(documentMessage(placesDocument(), { place }));
+  await settle();
+  after = await top();
+  check(Math.abs(after.scroll - reading.scroll) < 60,
+    "a live reload keeps its own position " + JSON.stringify({ reading, after }));
+
+  // Leaving at once, before the pause that normally saves: the place still
+  // goes to the file it belongs to.
+  await clear();
+  await scrollTo("Week 4 Added paragraph 2");
+  await client.evaluate("new Promise(function (done) { requestAnimationFrame(function () { done(true); }); })");
+  await deliver(documentMessage("<h1>Other</h1><p>Another file.</p>",
+    { path: "/fixtures/other.md", fileName: "other.md", placeKey: OTHER }));
+  await settle();
+  await delay(700);
+  const left = await places();
+  check(left.length === 1 && left[0].startsWith("place|" + KEY + "|v1;"),
+    "leaving a document saves its place under its own key " + JSON.stringify(left));
+
+  // Back at the top there is nothing to remember.
+  await load();
+  await deliver(documentMessage(placesDocument(), { place }));
+  await settle();
+  await clear();
+  await client.evaluate('window.dispatchEvent(new WheelEvent("wheel", { deltaY: -1 }));' +
+    ' window.scrollTo({ top: 0, behavior: "instant" }); true');
+  await delay(900);
+  check(JSON.stringify(await places()) === JSON.stringify(["place|" + KEY + "|"]),
+    "going back to the top forgets the place " + JSON.stringify(await places()));
+
+  // The reader takes over: nothing pulls the page back.
+  await load();
+  await deliver(documentMessage(placesDocument(), { place }));
+  await settle();
+  await scrollTo("Week 3 Added paragraph 1");
+  await viewport(1000, 780);
+  await settle();
+  after = await top();
+  check(/^Week (2|3|4)|^(Added|Fixed)/.test(after.text),
+    "after the reader scrolls, the remembered place lets go " + JSON.stringify(after));
+  await viewport(1120, 780);
+  await settle();
+
+  // Settings: one button forgets every place.
+  await clear();
+  await scrollTo("Week 6 Added paragraph 1");
+  await clickSelector(client, "#settingsButton");
+  const group = await client.evaluate(`({
+    shown: !document.getElementById("placesGroup").hidden,
+    label: document.getElementById("placesLabel").textContent,
+    note: document.getElementById("placesNote").textContent,
+    button: document.getElementById("clearPlaces").textContent
+  })`);
+  check(group.shown && group.label === "Reading positions" &&
+    /remembers where you stopped/.test(group.note) && group.button === "Forget all reading positions",
+    "settings has the reading positions " + JSON.stringify(group));
+  await clear();
+  await clickSelector(client, "#clearPlaces");
+  await delay(900);
+  const cleared = await client.evaluate("window.__posted.slice()");
+  check(JSON.stringify(cleared.filter((message) => /^place/.test(message))) === '["places-clear"]',
+    "the button asks the host to forget, and nothing is saved again " + JSON.stringify(cleared));
+  await client.evaluate('window.scrollBy({ top: 60, behavior: "instant" }), true');
+  await delay(900);
+  check(!(await places()).length, "a small move by the layout does not save a place again");
+  await scrollTo("Week 8 Added paragraph 1");
+  await delay(900);
+  check((await places()).length === 1, "scrolling on after that saves the place again");
+  await deliver({ type: "placesCleared" });
+  check(await client.evaluate('document.getElementById("statusToast").textContent') ===
+    "LeanMark forgot all reading positions.", "the page says that the positions are forgotten");
+  await press(client, "Escape");
+
+  // A host without a store shows no such setting.
+  await client.send("Page.navigate", { url: origin + "/reader.html" });
+  await waitFor(client, 'window.__posted && window.__posted.indexOf("ready") >= 0',
+    "the reader to report ready without a store");
+  await deliver({ type: "host", copySource: true, tabs: true });
+  await deliver(documentMessage(placesDocument({ diagram: false }), { placeKey: undefined, place: undefined }));
+  await settle();
+  await clear();
+  await scrollTo("Week 6 Added paragraph 1");
+  await delay(700);
+  check((await places()).length === 0 &&
+    await client.evaluate('document.getElementById("placesGroup").hidden'),
+    "a host without a store gets no places and shows no setting");
+}
+
 async function checkUpdateCheck(client, origin) {
   await client.send("Page.navigate", { url: origin + "/reader.html?lang=en" });
   await waitFor(client, 'window.__posted && window.__posted.indexOf("ready") >= 0',
@@ -1953,6 +2302,7 @@ async function run() {
       });
     }
     await client.send("Page.addScriptToEvaluateOnNewDocument", { source: HOST_STUB });
+
     await client.send("Page.navigate", { url: origin + "/reader.html" });
     await waitFor(client, 'window.__posted && window.__posted.indexOf("ready") >= 0',
       "the reader to report ready");
@@ -1989,6 +2339,7 @@ async function run() {
       var b = button.getBoundingClientRect();
       var f = figure.getBoundingClientRect();
       return {
+        diagramWorkspaces: document.querySelectorAll(".diagram-workspace").length,
         diagramFrames: article.querySelectorAll(".figure-frame-diagram[data-expandable]").length,
         imageFrames: article.querySelectorAll(".figure-frame-image").length,
         expandableImages: article.querySelectorAll(".figure-frame-image[data-expandable]").length,
@@ -2006,6 +2357,8 @@ async function run() {
       };
     }())`);
     check(layout.diagramFrames === 1, "a rendered diagram gets an expand button");
+    check(layout.diagramWorkspaces === 0,
+      "the area Mermaid draws in is gone once the diagrams are in the page");
     // Five boxes in one row: if Mermaid measured its labels mid-transition,
     // this comes out roughly square instead of several times wider than tall.
     const shape = await client.evaluate(
@@ -2261,7 +2614,19 @@ async function run() {
     await press(client, "Enter");
     check(await client.evaluate('document.getElementById("findCount").textContent') === "1/3",
       "Enter runs a pending search immediately");
+    const matched = () => client.evaluate(`(function () {
+      var marked = Array.from(document.querySelectorAll(".has-match"));
+      return { count: marked.length, needles: marked.every(function (node) {
+        return node.closest("#article") && /needle/i.test(node.textContent); }),
+        ranges: Array.from(CSS.highlights.get("leanmark-find") || []).every(function (range) {
+          return range.startContainer.parentElement.classList.contains("has-match"); }) };
+    }())`);
+    let marked = await matched();
+    check(marked.count > 0 && marked.count <= 3 && marked.needles && marked.ranges,
+      "exactly the elements that hold a match take the find colours " + JSON.stringify(marked));
     await press(client, "Escape");
+    marked = await matched();
+    check(marked.count === 0, "closing find takes the colours off again " + JSON.stringify(marked));
 
     // Math: KaTeX loads only for a document that has math, as MD4C marks it
     // with <x-equation>. Every document so far had none.
@@ -2426,6 +2791,12 @@ async function run() {
     check(Object.keys(readings).every((name) =>
       readings[name].highlightColors.join() === "var(--find-text),var(--find-text)"),
       "find highlights take their text colour from the theme");
+    check(Object.values(readings).every((reading) =>
+      reading.highlightShown[0].split(") ").map(parseColor).join() ===
+        [reading.tokens["--find"], reading.tokens["--find-current"]].map(parseColor).join() &&
+      reading.highlightShown[1] !== reading.highlightShown[0]),
+      "an element with a match shows the find colours of the theme, and no other does " +
+        JSON.stringify(readings.light.highlightShown));
     check(["dim", "dusk"].every((name) =>
       parseColor(readings[name].wordmark).join() ===
         parseColor(readings[name].tokens["--text-primary"]).join()),
@@ -3809,6 +4180,7 @@ async function run() {
     await checkCodeCopy(client, origin);
     await checkFileDrop(client, origin);
     await checkUpdateCheck(client, origin);
+    await checkPlaces(client, origin);
 
     check(consoleErrors.length === 0,
       "the page threw no exceptions" +

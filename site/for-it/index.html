@@ -147,7 +147,7 @@
           </div>
           <div class="faq-item">
             <h3>What the uninstaller does</h3>
-            <p>It removes the files the installer listed, LeanMark's registration, and <code>HKCU\Software\LeanMark</code>, which holds the settings. The installer records the quiet command as <code>QuietUninstallString</code> under <code>HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\LeanMark</code>. The WebView2 data folder stays until you delete it.</p>
+            <p>It removes the files the installer listed, LeanMark's registration, and <code>HKCU\Software\LeanMark</code>, which holds the settings, and the reading positions in <code>%LOCALAPPDATA%\LeanMark\places.txt</code>. The installer records the quiet command as <code>QuietUninstallString</code> under <code>HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\LeanMark</code>. The WebView2 data folder stays until you delete it.</p>
           </div>
           <div class="faq-item">
             <h3>Other package managers</h3>
@@ -169,11 +169,11 @@
         <div class="faq-list">
           <div class="faq-item">
             <h3>Windows, builds from GitHub, winget, Chocolatey, and Scoop</h3>
-            <p>Settings are values under <code>HKCU\Software\LeanMark</code>: <code>Theme</code>, <code>ZoomPercent</code>, <code>TextWidth</code>, and the update check's <code>UpdateCheck</code>, <code>UpdateCheckLast</code>, and <code>UpdateDismissed</code>. The WebView2 data folder is <code>%LOCALAPPDATA%\LeanMark\WebView2</code>.</p>
+            <p>Settings are values under <code>HKCU\Software\LeanMark</code>: <code>Theme</code>, <code>ZoomPercent</code>, <code>TextWidth</code>, and the update check's <code>UpdateCheck</code>, <code>UpdateCheckLast</code>, and <code>UpdateDismissed</code>. The WebView2 data folder is <code>%LOCALAPPDATA%\LeanMark\WebView2</code>. Where the user stopped in each file is saved in <code>%LOCALAPPDATA%\LeanMark\places.txt</code>, as hashes and numbers, without file names or text.</p>
           </div>
           <div class="faq-item">
             <h3>Linux and macOS</h3>
-            <p>On Linux, <code>settings.ini</code> in the <code>leanmark</code> folder of the user's configuration directory, usually <code>~/.config/leanmark/settings.ini</code>. On macOS, the app's defaults. On both, the WebKit view uses a nonpersistent data store.</p>
+            <p>On Linux, <code>settings.ini</code> in the <code>leanmark</code> folder of the user's configuration directory, usually <code>~/.config/leanmark/settings.ini</code>. On macOS, the app's defaults. The reading positions are in <code>places.txt</code>, in <code>~/.local/state/leanmark</code> on Linux and <code>~/Library/Application Support/LeanMark</code> on macOS. On both, the WebKit view uses a nonpersistent data store.</p>
           </div>
         </div>
       </div>

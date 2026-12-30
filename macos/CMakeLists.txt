@@ -56,6 +56,7 @@ set(LEANMARK_MACOS_SOURCES
 if(NOT TARGET leanmark_core)
   list(APPEND LEANMARK_MACOS_SOURCES
     "${LEANMARK_CORE_SOURCE}"
+    "${LEANMARK_REPOSITORY_ROOT}/src/core/Places.cpp"
     "${LEANMARK_REPOSITORY_ROOT}/third_party/md4c/md4c.c"
     "${LEANMARK_REPOSITORY_ROOT}/third_party/md4c/md4c-html.c"
     "${LEANMARK_REPOSITORY_ROOT}/third_party/md4c/entity.c")
@@ -169,6 +170,13 @@ if(BUILD_TESTING)
             --smoke-test
             "${LEANMARK_REPOSITORY_ROOT}/tests/fixtures/long-outline.md")
   set_tests_properties(LeanMarkMacWebKitOutline PROPERTIES TIMEOUT 45)
+  # The remembered reading positions, with a store of the test's own.
+  add_test(
+    NAME LeanMarkMacPlaces
+    COMMAND "${Python3_EXECUTABLE}"
+            "${LEANMARK_REPOSITORY_ROOT}/tests/places_check.py"
+            "$<TARGET_FILE:LeanMark>")
+  set_tests_properties(LeanMarkMacPlaces PROPERTIES TIMEOUT 300)
   # The leanmark command for the Homebrew cask: returns at once and opens
   # the file in LeanMark.
   add_test(

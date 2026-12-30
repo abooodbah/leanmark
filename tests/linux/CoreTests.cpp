@@ -1,4 +1,5 @@
 #include "core/MarkdownCore.h"
+#include "core/Places.h"
 #include "core/UpdateCheck.h"
 
 #include <chrono>
@@ -1073,7 +1074,118 @@ void TestUpdateCheck() {
            "a test store path must be absolute");
 }
 
+// The remembered places (docs/reading-positions.md).
+void TestPlaces() {
+    namespace core = leanmark::core;
+    const std::string key = core::PlaceKey("/home/reader/notes/plan.md");
+    const std::string other = core::PlaceKey("/home/reader/notes/other.md");
+    const std::string place = "v1;0a1b2c3d;1;4;2;350;deadbeef;57";
+    const std::string later = "v1;0;0;9;0;0;0;9";
+
+    Expect(core::IsPlaceKey(key) && key.size() == 16, "a key is 16 hexadecimal digits");
+    Expect(key == core::PlaceKey("/home/reader/notes/plan.md") && key != other,
+        "a key depends on the path and nothing else");
+    Expect(core::PlaceKey("") == "cbf29ce484222325" &&
+            core::PlaceKey("a") == "af63dc4c8601ec8c",
+        "keys stay the same from one version to the next");
+    for (const char* bad : {"", "0123", "0123456789ABCDEF", "0123456789abcdeg",
+                            "0123456789abcdef0"}) {
+        Expect(!core::IsPlaceKey(bad), "a malformed key should be refused");
+    }
+
+    Expect(core::IsPlace(place) && core::IsPlace(later), "a place should be accepted");
+    for (const char* bad :
+         {"", "v2;0;0;0;0;0;0;0", "v1;0;0;0;0;0;0", "v1;0;0;0;0;0;0;0;0",
+          "v1;0A1b2c3d;0;0;0;0;0;0", "v1;0a1b;0;0;0;0;0;0", "v1;0;-1;0;0;0;0;0",
+          "v1;0;0;01;0;0;0;0", "v1;0;0;0;0;1001;0;0", "v1;0;1000001;0;0;0;0;0",
+          "v1;0;0;0;0;0;0;", "v1;0;0;0;0;0;0;0\n", "v1;0;0;0; 0;0;0;0"}) {
+        Expect(!core::IsPlace(bad), "a malformed place should be refused");
+    }
+
+    std::string messageKey;
+    std::string messagePlace;
+    Expect(core::ParsePlaceMessage(key + "|" + place, messageKey, messagePlace) &&
+            messageKey == key && messagePlace == place,
+        "a page's place message should be read");
+    Expect(core::ParsePlaceMessage(key + "|", messageKey, messagePlace) &&
+            messageKey == key && messagePlace.empty(),
+        "an empty place, the top of a file, should be read");
+    for (const std::string& bad : {std::string(), key, "|" + place, key + "|x",
+                                   key + "|" + place + "|", "../x|" + place}) {
+        Expect(!core::ParsePlaceMessage(bad, messageKey, messagePlace),
+            "a malformed place message should be refused");
+    }
+
+    core::PlaceStore store;
+    Expect(store.Set(key, place, 100) && store.Get(key) == place, "a place is kept");
+    Expect(store.Get(other).empty(), "another file has no place");
+    Expect(!store.Set("x", place, 1) && !store.Set(key, "x", 1) && store.Get(key) == place,
+        "a malformed key or place changes nothing");
+    Expect(store.Set(key, later, 101) && store.Size() == 1 && store.Get(key) == later,
+        "a new place replaces the file's old one");
+    Expect(store.Serialize() == key + "\t" + later + "\t101\n",
+        "a line holds the key, the place and the time");
+    Expect(store.Set(key, "", 102) && store.Size() == 0,
+        "the top of a file needs no line");
+
+    // A file from another version, cut short, or edited by hand.
+    store.Load("garbage\n" + key + "\t" + place + "\t5\n" + other + "\tbad\t5\n" + other +
+               "\t" + place + "\tsoon\n\n" + key + "\t" + later + "\t6\n" + other + "\t" + place);
+    Expect(store.Size() == 1 && store.Get(key) == later,
+        "damaged lines are dropped and the last line for a file wins");
+    store.Load(std::string(core::kMaximumPlacesFileBytes * 2, '\0'));
+    Expect(store.Size() == 0, "a file of zeros reads as no places");
+
+    store.Clear();
+    for (std::size_t index = 0; index < core::kMaximumPlaces + 5; ++index) {
+        store.Set(core::PlaceKey(std::to_string(index)), place, index);
+    }
+    Expect(store.Size() == core::kMaximumPlaces && store.Get(core::PlaceKey("4")).empty() &&
+            !store.Get(core::PlaceKey("5")).empty(),
+        "the oldest places are dropped first");
+    store.Set(core::PlaceKey("5"), later, 5000);
+    store.Set(core::PlaceKey("new"), later, 5001);
+    Expect(!store.Get(core::PlaceKey("5")).empty() && store.Get(core::PlaceKey("6")).empty(),
+        "a file read again counts as new");
+    Expect(store.Serialize().size() <= core::kMaximumPlacesFileBytes,
+        "a full store fits the file limit");
+
+    Expect(core::PlacesFile(false, "test.txt", "user.txt") == "user.txt" &&
+            core::PlacesFile(false, "", "user.txt") == "user.txt" &&
+            core::PlacesFile(true, "", "user.txt").empty() &&
+            core::PlacesFile(true, "test.txt", "user.txt") == "test.txt" &&
+            core::PlacesFile(true, "user", "user.txt") == "user.txt",
+        "only a normal launch uses the user's places");
+
+    TemporaryDirectory temporary;
+    const auto file = temporary.path / "state" / "places.txt";
+    Expect(core::ReadPlace(file, key).empty(), "a missing store has no places");
+    Expect(core::SavePlace(file, key, place, 1) && core::ReadPlace(file, key) == place,
+        "a place is saved, with its folder");
+    // Another window, in a process of its own, saves between two saves here.
+    Expect(core::SavePlace(file, other, later, 2) && core::ReadPlace(file, key) == place &&
+            core::ReadPlace(file, other) == later,
+        "a save keeps the other files' places");
+    std::size_t entries = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(file.parent_path())) {
+        (void)entry;
+        ++entries;
+    }
+    Expect(entries == 1, "a save leaves no temporary file");
+    WriteFile(file, std::string("\xff\xfe\0garbage", 10));
+    Expect(core::ReadPlace(file, key).empty() && core::SavePlace(file, key, place, 3) &&
+            core::ReadPlace(file, key) == place,
+        "a damaged store is replaced by the next save");
+    Expect(core::ForgetPlaces(file) && !std::filesystem::exists(file) &&
+            core::ReadPlace(file, key).empty() && core::ForgetPlaces(file),
+        "forgetting removes the store, and forgetting nothing works");
+    std::filesystem::create_directories(file);
+    Expect(core::ReadPlace(file, key).empty() && !core::SavePlace(file, key, place, 4),
+        "a store that cannot be written fails quietly");
+}
+
 int main() {
+    TestPlaces();
     TestUpdateCheck();
     TestRenderer();
     TestSections();

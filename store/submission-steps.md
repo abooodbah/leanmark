@@ -97,7 +97,7 @@ Open LeanMark > **Start your submission** and fill in each section:
   conflict. They are separate copies; Windows lets the user pick which one
   opens each file type.
 - Settings live under `HKCU\Software\LeanMark` and app data under
-  `%LOCALAPPDATA%`. In the packaged app Windows keeps these in the package's
+  `%LOCALAPPDATA%`, with the reading positions in `LeanMark\places.txt`. In the packaged app Windows keeps these in the package's
   own storage and removes them on uninstall. Nothing is written to the install
   folder.
 

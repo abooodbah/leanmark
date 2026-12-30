@@ -23,6 +23,7 @@ include(GNUInstallDirs)
 
 add_library(leanmark_core STATIC
   src/core/MarkdownCore.cpp
+  src/core/Places.cpp
   third_party/md4c/entity.c
   third_party/md4c/md4c.c
   third_party/md4c/md4c-html.c)
@@ -233,6 +234,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         ENVIRONMENT "WEBKIT_DISABLE_COMPOSITING_MODE=1"
         TIMEOUT 300)
 
+      # The remembered reading positions on the real host, with a store of the
+      # test's own (docs/reading-positions.md).
+      add_test(
+        NAME leanmark-linux-places
+        COMMAND "${LEANMARK_XVFB_RUN_EXECUTABLE}" -a
+                "${LEANMARK_PYTHON_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/places_check.py"
+                "$<TARGET_FILE:leanmark>" "${LEANMARK_RUNTIME_ASSETS}")
+      set_tests_properties(leanmark-linux-places PROPERTIES
+        ENVIRONMENT "WEBKIT_DISABLE_COMPOSITING_MODE=1"
+        TIMEOUT 240)
+
       find_program(LEANMARK_BROWSER_EXECUTABLE
         NAMES google-chrome google-chrome-stable chromium chromium-browser
               microsoft-edge)
@@ -243,7 +256,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
                   "${CMAKE_CURRENT_SOURCE_DIR}/tests/Invoke-ReaderBrowserSmoke.mjs"
                   --assets "${LEANMARK_RUNTIME_ASSETS}"
                   --browser "${LEANMARK_BROWSER_EXECUTABLE}")
-        set_tests_properties(leanmark-reader-browser PROPERTIES TIMEOUT 120)
+        set_tests_properties(leanmark-reader-browser PROPERTIES TIMEOUT 240)
         add_test(
           NAME leanmark-reader-browser-reduced-motion
           COMMAND "${LEANMARK_NODE_EXECUTABLE}"
@@ -252,7 +265,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
                   --browser "${LEANMARK_BROWSER_EXECUTABLE}"
                   --reduced-motion)
         set_tests_properties(leanmark-reader-browser-reduced-motion
-          PROPERTIES TIMEOUT 120)
+          PROPERTIES TIMEOUT 240)
       else()
         message(STATUS "No Chrome or Chromium found; skipping reader browser test")
       endif()

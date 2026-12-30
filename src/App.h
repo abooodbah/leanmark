@@ -4,6 +4,7 @@
 #include <wrl.h>
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -70,6 +71,9 @@ private:
         FileStamp pending;
         ULONGLONG pendingSince = 0;
         bool missingReported = false;
+        // Opened through a link to a heading: the next send of the document
+        // leaves the remembered place out.
+        bool atTop = false;
     };
 
     // Each folder with an open document gets its own host name, so a tab from
@@ -115,8 +119,8 @@ private:
     void SetMinimized(bool minimized);
 
     bool ReceiveOpenRequest(const COPYDATASTRUCT* data);
-    void OpenDocuments(const std::vector<std::wstring>& paths);
-    void OpenInTab(const std::wstring& path, OpenMode mode);
+    void OpenDocuments(const std::vector<std::wstring>& paths, bool atTop = false);
+    void OpenInTab(const std::wstring& path, OpenMode mode, bool atTop = false);
     void ActivateTab(unsigned id);
     void CloseTab(unsigned id);
     void ShowActiveTab();
@@ -135,7 +139,7 @@ private:
     void PostJson(std::string json);
     void SendTabs();
     void SendEmpty();
-    void SendDocument(const Tab& tab, leanmark::RenderedDocument&& document);
+    void SendDocument(Tab& tab, leanmark::RenderedDocument&& document);
     void SendError(const Tab& tab, std::wstring_view message);
     void SendStatus(std::wstring_view message, const char* tone = "info");
     void SendCopyResult(unsigned long requestId, bool ok);
@@ -145,6 +149,12 @@ private:
     void HandleLink(const std::wstring& href, OpenMode mode);
     void HandleCopySource(const std::wstring& arguments);
     void HandleCopyText(std::wstring_view arguments);
+
+    // The remembered reading positions (docs/reading-positions.md). The file
+    // is empty in a test launch that names none.
+    std::filesystem::path PlacesFile() const;
+    void HandlePlace(std::wstring_view arguments);
+    void ForgetPlaces();
 
     // The optional update check (docs/update-check.md).
     void DetectInstallSource();

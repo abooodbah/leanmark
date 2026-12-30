@@ -240,6 +240,7 @@ Assert-Match $itHtml 'href="https://abooodbah\.github\.io/"' 'The For IT page mu
 # store/msix and the MSIX_IDENTITY_NAME repository variable.
 Assert-Match $itHtml 'HKCU\\Software\\LeanMark' 'The For IT page must name the settings key.'
 Assert-Match $itHtml '%LOCALAPPDATA%\\LeanMark\\WebView2' 'The For IT page must name the WebView2 data folder.'
+Assert-Match $itHtml '%LOCALAPPDATA%\\LeanMark\\places\.txt' 'The For IT page must name the file with the reading positions.'
 Assert-Match $itHtml '%LOCALAPPDATA%\\Programs\\LeanMark' 'The For IT page must name the install folder.'
 Assert-Match $itHtml 'Microsoft Edge WebView2 Runtime' 'The For IT page must name the WebView2 prerequisite.'
 Assert-Match $itHtml 'install\.ps1 -Quiet' 'The For IT page must give the quiet install command.'

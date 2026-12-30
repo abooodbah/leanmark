@@ -141,16 +141,39 @@ namespace LeanMark.Tests
 }
 
 function Get-LeanMarkProcessTreeIds {
-    param([Parameter(Mandatory = $true)][int]$RootProcessId)
+    param(
+        [Parameter(Mandatory = $true)][int]$RootProcessId,
+        [Nullable[DateTime]]$RootStartTime = $null
+    )
     Initialize-LeanMarkNativeHelpers
     $parentMap = [LeanMark.Tests.NativeMethods]::GetParentProcessMap()
+    # Windows reuses process IDs, and a process keeps the ID of a parent that
+    # is long gone. So a child counts only when it started after its parent:
+    # without that, a WebView2 process that got the ID of a system process's
+    # old parent made that system process part of the tree, and the clean-up
+    # stopped it.
+    $started = @{}
+    $startOf = {
+        param([int]$Id)
+        if (-not $started.ContainsKey($Id)) {
+            $started[$Id] = try { (Get-Process -Id $Id -ErrorAction Stop).StartTime } catch { $null }
+        }
+        $started[$Id]
+    }
+    if ($null -ne $RootStartTime) { $started[$RootProcessId] = $RootStartTime }
     $found = [System.Collections.Generic.HashSet[int]]::new()
     [void]$found.Add($RootProcessId)
     $changed = $true
     while ($changed) {
         $changed = $false
         foreach ($entry in $parentMap.GetEnumerator()) {
-            if ($found.Contains([int]$entry.Value) -and $found.Add([int]$entry.Key)) {
+            $id = [int]$entry.Key
+            $parent = [int]$entry.Value
+            if (-not $found.Contains($parent) -or $found.Contains($id)) { continue }
+            $parentStart = & $startOf $parent
+            $childStart = & $startOf $id
+            if ($null -ne $parentStart -and $null -ne $childStart -and $childStart -ge $parentStart) {
+                [void]$found.Add($id)
                 $changed = $true
             }
         }
@@ -232,7 +255,8 @@ function Stop-LeanMarkTestProcessTree {
     )
     # Never stop by image name. Only the exact PID tree created by this test is
     # eligible for cleanup, leaving unrelated LeanMark/WebView2 sessions alone.
-    $ownedIds = @(Get-LeanMarkProcessTreeIds -RootProcessId $RootProcess.Id)
+    $rootStart = try { $RootProcess.StartTime } catch { $null }
+    $ownedIds = @(Get-LeanMarkProcessTreeIds -RootProcessId $RootProcess.Id -RootStartTime $rootStart)
     try {
         $RootProcess.Refresh()
         if (-not $RootProcess.HasExited -and $RootProcess.MainWindowHandle -ne [IntPtr]::Zero) {
@@ -250,7 +274,7 @@ function Stop-LeanMarkTestProcessTree {
         })
         if ($stillRunning.Count -gt 0) { Start-Sleep -Milliseconds 100 }
     } while ($stillRunning.Count -gt 0 -and [DateTime]::UtcNow -lt $childDeadline)
-    $ownedIds = @($ownedIds + (Get-LeanMarkProcessTreeIds -RootProcessId $RootProcess.Id) | Sort-Object -Unique)
+    $ownedIds = @($ownedIds + (Get-LeanMarkProcessTreeIds -RootProcessId $RootProcess.Id -RootStartTime $rootStart) | Sort-Object -Unique)
     foreach ($processId in ($ownedIds | Sort-Object -Descending)) {
         if ($null -ne (Get-Process -Id $processId -ErrorAction SilentlyContinue)) {
             Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue

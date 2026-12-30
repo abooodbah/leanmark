@@ -75,6 +75,12 @@ On Windows one reader process serves every document as a tab. A later launch
 hands its paths to the running window with WM_COPYDATA and exits. Background
 tabs keep no HTML or DOM; selecting a tab reads its file again.
 
+## Reading positions
+
+The page finds and describes a place, and the core keeps the store. Each host
+supplies the file's key, the store's location and two messages, `place|` and
+`places-clear`. See [reading-positions.md](../reading-positions.md).
+
 ## Resource policy
 
 Application assets are exposed from a read-only app origin. Document-relative

@@ -3,6 +3,7 @@
 #import "LMDocumentWindowController.h"
 
 #include "core/MarkdownCore.h"
+#include "core/Places.h"
 
 #include <filesystem>
 #include <string>
@@ -61,6 +62,16 @@ NSError *DocumentError(NSInteger code, NSString *description) {
 
 - (NSURL *)documentDirectoryURL {
     return _sourceURL.URLByDeletingLastPathComponent;
+}
+
+- (NSString *)placeKey {
+    // The path as the volume spells it: most Mac volumes ignore case.
+    NSString *path = nil;
+    [_sourceURL getResourceValue:&path forKey:NSURLCanonicalPathKey error:nil];
+    if (path == nil) {
+        path = _sourceURL.path;
+    }
+    return NSStringFromUTF8(leanmark::core::PlaceKey(path != nil ? path.UTF8String : ""));
 }
 
 - (void)makeWindowControllers {

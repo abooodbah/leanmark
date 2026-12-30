@@ -11,12 +11,17 @@ param(
     # Keep this LeanMark running, minimized, while the builds are measured, as
     # when an older version is still open.
     [string]$BesideRunning,
-    [string]$Scenario = 'Plain launch'
+    [string]$Scenario = 'Plain launch',
+    # Open each document at a remembered place, from a full store of 1,000
+    # files. The place names text that is not in the document, so the page
+    # searches all of it. A build that knows no places ignores the store.
+    [switch]$RememberedPlace
 )
 
 # Times each launch to a rendered document, not just to a visible window, and
 # splits it into WebView2 start-up and the reader's own work. Builds take turns
-# launch by launch so drift on the machine affects them equally.
+# launch by launch, and the order flips every round, so neither drift on the
+# machine nor going first or last favours a build.
 #
 # Each launch gets an ephemeral loopback DevTools port through
 # LEANMARK_TEST_DEVTOOLS_PORT. That costs every build the same small amount;
@@ -37,6 +42,28 @@ $builds = foreach ($entry in $Build) {
     $exe = [System.IO.Path]::GetFullPath($parts[1])
     Assert-True (Test-Path -LiteralPath $exe -PathType Leaf) "LeanMark executable is missing: $exe"
     [pscustomobject]@{ Label = $parts[0]; Exe = $exe }
+}
+
+$placesFile = $null
+if ($RememberedPlace) {
+    # The key src/App.cpp gives a path: FNV-1a, 64 bits, of its upper case.
+    $prime = [System.Numerics.BigInteger]1099511628211
+    $wrap = [System.Numerics.BigInteger]::Pow(2, 64)
+    $lines = [System.Collections.Generic.List[string]]::new()
+    foreach ($index in 1..(1000 - $documents.Count)) {
+        $lines.Add(("{0:x16}`tv1;1234abcd;0;3;0;250;1234abcd;40`t1700000000" -f $index))
+    }
+    foreach ($document in $documents) {
+        $hash = [System.Numerics.BigInteger]::Parse('14695981039346656037')
+        foreach ($byte in [System.Text.Encoding]::UTF8.GetBytes($document.ToUpperInvariant())) {
+            $low = [int]($hash % 256)
+            $hash = (($hash - $low + ($low -bxor $byte)) * $prime) % $wrap
+        }
+        $lines.Add(("{0:x16}`tv1;0;0;6;0;500;1234abcd;6`t1700000001" -f [uint64]$hash))
+    }
+    $placesFile = Join-Path ([System.IO.Path]::GetTempPath()) ('leanmark-launch-places-{0}.txt' -f $PID)
+    [System.IO.File]::WriteAllText($placesFile, (($lines -join "`n") + "`n"))
+    [Environment]::SetEnvironmentVariable('LEANMARK_TEST_PLACES', $placesFile, 'Process')
 }
 
 $background = $null
@@ -85,6 +112,7 @@ new Promise(function (resolve) {
       timeOrigin: performance.timeOrigin,
       domContentLoaded: nav ? nav.domContentLoadedEventEnd : -1,
       ready: performance.now(),
+      position: Math.round(window.scrollY),
       mermaidStart: mermaid ? mermaid.startTime : -1,
       mermaidEnd: mermaid ? mermaid.responseEnd : -1,
       diagrams: document.querySelectorAll("#article figure.diagram svg").length
@@ -141,6 +169,7 @@ function Measure-Launch {
                 [Math]::Round([double]$result.mermaidEnd - [double]$result.mermaidStart, 1)
             } else { 0 }
             Diagrams = [int]$result.diagrams
+            Position = [int]$result.position
         }
     } finally {
         Stop-LeanMarkTestProcessTree -RootProcess $process
@@ -160,11 +189,13 @@ function Get-Median {
 
 $samples = [System.Collections.Generic.List[object]]::new()
 for ($round = 1 - $WarmupIterations; $round -le $Iterations; $round += 1) {
-    foreach ($target in $builds) {
+    $order = @($builds)
+    if ($round % 2) { [array]::Reverse($order) }
+    foreach ($target in $order) {
         $sample = Measure-Launch -Target $target
         $kind = if ($round -le 0) { 'warm-up' } else { "launch $round" }
-        Write-TestNote ('{0,-8} {1,-9} window {2,7:N1} ms  ready {3,7:N1} ms' -f
-            $target.Label, $kind, $sample.WindowVisibleMs, $sample.DocumentReadyMs)
+        Write-TestNote ('{0,-8} {1,-9} window {2,7:N1} ms  ready {3,7:N1} ms  at {4}' -f
+            $target.Label, $kind, $sample.WindowVisibleMs, $sample.DocumentReadyMs, $sample.Position)
         if ($round -ge 1) { $samples.Add($sample) }
     }
 }
@@ -177,11 +208,19 @@ $summary = foreach ($target in $builds) {
     foreach ($metric in $metrics) {
         $row[$metric] = [Math]::Round((Get-Median ([double[]]@($own | ForEach-Object { $_.$metric }))), 1)
     }
+    $ready = $own | Measure-Object -Property DocumentReadyMs -Minimum -Maximum
+    $row['DocumentReadyLowMs'] = $ready.Minimum
+    $row['DocumentReadyHighMs'] = $ready.Maximum
     [pscustomobject]$row
 }
 
 if ($null -ne $background) {
     Stop-LeanMarkTestProcessTree -RootProcess $background
+}
+
+if ($placesFile) {
+    [Environment]::SetEnvironmentVariable('LEANMARK_TEST_PLACES', $null, 'Process')
+    Remove-Item -LiteralPath $placesFile -Force -ErrorAction SilentlyContinue
 }
 
 $summary | Format-Table -AutoSize | Out-String | Write-Host
@@ -205,12 +244,13 @@ if ($MarkdownSummaryPath) {
     $lines.Add(('### {0}: median of {1} launches, {2}' -f $Scenario, $Iterations,
         (($documents | ForEach-Object { Split-Path -Leaf $_ }) -join ', ')))
     $lines.Add('')
-    $lines.Add('| Build | Window visible | Host + WebView2 | Page loaded | Page to ready | Mermaid load | Document ready |')
-    $lines.Add('| --- | ---: | ---: | ---: | ---: | ---: | ---: |')
+    $lines.Add('| Build | Window visible | Host + WebView2 | Page loaded | Page to ready | Mermaid load | Document ready | Range |')
+    $lines.Add('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |')
     foreach ($row in $summary) {
-        $lines.Add(('| {0} | {1} ms | {2} ms | {3} ms | {4} ms | {5} ms | **{6} ms** |' -f
+        $lines.Add(('| {0} | {1} ms | {2} ms | {3} ms | {4} ms | {5} ms | **{6} ms** | {7} to {8} |' -f
             $row.Build, $row.WindowVisibleMs, $row.HostAndWebViewMs, $row.PageLoadedMs,
-            $row.PageToReadyMs, $row.MermaidLoadMs, $row.DocumentReadyMs))
+            $row.PageToReadyMs, $row.MermaidLoadMs, $row.DocumentReadyMs,
+            $row.DocumentReadyLowMs, $row.DocumentReadyHighMs))
     }
     $lines.Add('')
     Add-Content -LiteralPath $MarkdownSummaryPath -Value $lines -Encoding UTF8

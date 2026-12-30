@@ -201,6 +201,9 @@ if (-not $ValidManifest) {
 }
 
 Set-Location -LiteralPath $LocalData
+# The remembered reading positions go with the settings.
+Get-ChildItem -Path (Join-Path $LocalData 'LeanMark\places.txt*') -File -Force -ErrorAction SilentlyContinue |
+    Remove-Item -Force -ErrorAction SilentlyContinue
 foreach ($Relative in @($OwnedFiles | Sort-Object -Unique)) {
     $Owned = Resolve-OwnedFile ([string]$Relative)
     if ($Owned -and (Test-Path -LiteralPath $Owned -PathType Leaf)) {

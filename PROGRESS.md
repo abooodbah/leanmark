@@ -291,3 +291,45 @@ the reader browser test has 194 checks (137 before); macOS CTest 4 tests
 
 Test counts on main at the start: `ctest` 7 of 7 on Linux; the reader browser test has
 137 checks; the core tests run 8 groups with 82 `Expect` calls.
+
+## Reading positions and open time (after 0.13.1)
+
+Files open where they were left; the rules are in
+`docs/reading-positions.md`. The open-time work came with it. Main is
+3366b23. All numbers are from CI, both builds in one job, the order flipped
+every round, medians with the lowest and highest. The branch opens each
+document at a remembered place and main at the top.
+
+Run 52736746823, code of 6ba53ca:
+
+| What | Main | Branch | Change |
+| --- | ---: | ---: | ---: |
+| Reader page, 1 MiB file, first frame, 30 opens | 554.3 ms (521.2 to 603.2) | 523.6 ms (502.3 to 567.0) | -5.5% |
+| Same, diagrams, math and code colours done | 2,547.1 ms (2,470.9 to 2,624.3) | 2,165.3 ms (2,087.2 to 2,202.0) | -15.0% |
+| Windows, simple.md, document ready, 30 launches | 576.0 ms (561.1 to 598.5) | 573.5 ms (567.9 to 602.6) | -0.4% |
+| Windows, showcase.md, document ready, 30 launches | 806.1 ms (740.4 to 888.3) | 805.2 ms (751.0 to 855.6) | -0.1% |
+| Windows, 8 MiB file, peak private memory, 3 launches | 1,475 MiB | 1,014 MiB | -31% |
+| Windows LeanMark.exe | 517,632 bytes | 550,912 bytes | +6.4% |
+
+Noise, the same code on both sides (runs 52713161563 and 52714872401): first
+frame 421.9 and 422.5 ms, 617.5 and 616.3 ms; done 1,955.9 and 1,946.4 ms,
+2,897.7 and 2,877.6 ms; showcase.md on Windows 576.4 and 578.8 ms. Runners
+differ, so compare numbers only within a run.
+
+What made the difference:
+
+- Mermaid measures each label, and each measurement laid out the whole
+  document. Diagrams are now drawn in a contained area and go into the page
+  together. Layout time in that file fell from 675 to 433 ms.
+- The two search colours were a style of their own on every element. Only
+  elements that hold a match have them now, through a class that find sets.
+  Style time fell from 423 to 296 ms.
+- The progress line was written before the outline was read, which forced a
+  second layout.
+
+Tried and dropped: adding the search colours to every element when a search
+starts (the first search in the 1 MiB file took about 150 ms longer), and
+letting elements inherit them from the article (Chrome 113, in the Android 14
+image, does not, and a rule for each element made its first frame slower).
+
+Launch time did not change. It is the time WebView2 takes to start.

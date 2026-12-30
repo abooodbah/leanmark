@@ -7,10 +7,13 @@
 #import <WebKit/WebKit.h>
 
 #include "core/MarkdownCore.h"
+#include "core/Places.h"
 
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -465,8 +468,17 @@ NSString *StringFromUTF8(const std::string &value, NSString *fallback) {
     if (!_readerReady) {
         return;
     }
-    NSDictionary<NSString *, id> *payload =
-        [self.leanMarkDocument readerPayloadForTheme:CurrentTheme()];
+    NSMutableDictionary<NSString *, id> *payload =
+        [[self.leanMarkDocument readerPayloadForTheme:CurrentTheme()] mutableCopy];
+    NSString *places = [Delegate() placesPath];
+    if (places != nil && [payload[@"type"] isEqual:@"document"]) {
+        NSString *key = self.leanMarkDocument.placeKey;
+        payload[@"placeKey"] = key;
+        payload[@"place"] = self.leanMarkDocument.opensAtTop
+            ? @""
+            : StringFromUTF8(leanmark::core::ReadPlace(
+                  places.fileSystemRepresentation, key.UTF8String), @"");
+    }
     [_webView callAsyncJavaScript:@"window.LeanMarkHost.receive(payload)"
                         arguments:@{ @"payload" : payload }
                           inFrame:nil
@@ -533,9 +545,39 @@ NSString *StringFromUTF8(const std::string &value, NSString *fallback) {
             @"version" : [Delegate() buildVersion] ?: @"",
             @"updateCheck" : @{@"available" : @YES,
                                @"enabled" : @(Delegate().updateCheckEnabled)},
+            @"places" : @([Delegate() placesPath] != nil),
         }];
         [self sendCurrentDocument];
         [self sendUpdate];
+        [self runTestScript];
+        return;
+    }
+    if ([command hasPrefix:@"place|"]) {
+        std::string key;
+        std::string place;
+        NSString *places = [Delegate() placesPath];
+        if (places != nil && leanmark::core::ParsePlaceMessage(
+                ThemeUTF8([command substringFromIndex:@"place|".length]), key, place)) {
+            leanmark::core::SavePlace(places.fileSystemRepresentation, key, place,
+                                      static_cast<std::uint64_t>(std::time(nullptr)));
+        }
+        return;
+    }
+    if ([command isEqualToString:@"places-clear"]) {
+        NSString *places = [Delegate() placesPath];
+        if (places != nil &&
+            leanmark::core::ForgetPlaces(places.fileSystemRepresentation)) {
+            [self deliverPayload:@{@"type" : @"placesCleared"}];
+        } else {
+            [self showStatus:@"LeanMark could not remove the reading positions."
+                        tone:@"error"];
+        }
+        return;
+    }
+    if ([command hasPrefix:@"test|"] && [Delegate() testScriptPath] != nil) {
+        std::printf("LEANMARK_TEST %s\n",
+                    [command substringFromIndex:@"test|".length].UTF8String);
+        std::fflush(stdout);
         return;
     }
     if ([command isEqualToString:@"page-shown"]) {
@@ -602,6 +644,15 @@ NSString *StringFromUTF8(const std::string &value, NSString *fallback) {
         [NSUserDefaults.standardUserDefaults setObject:theme
                                                 forKey:LMThemePreferenceKey];
         [self applyWindowTheme:theme];
+    }
+}
+
+- (void)runTestScript {
+    NSString *path = [Delegate() testScriptPath];
+    NSString *script = path == nil ? nil : [NSString
+        stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+    if (script != nil) {
+        [_webView evaluateJavaScript:script completionHandler:nil];
     }
 }
 
@@ -783,13 +834,16 @@ NSString *StringFromUTF8(const std::string &value, NSString *fallback) {
         return;
     }
     NSURL *URL = [NSURL fileURLWithPath:resolvedPath isDirectory:NO];
+    const BOOL toHeading = components.fragment.length > 0;
     [NSDocumentController.sharedDocumentController
         openDocumentWithContentsOfURL:URL
                               display:YES
                     completionHandler:^(NSDocument *document, BOOL wasOpen,
                                         NSError *error) {
-      (void)document;
-      (void)wasOpen;
+      // The new window's page is still loading, so this is in time for it.
+      if (toHeading && !wasOpen && [document isKindOfClass:LMDocument.class]) {
+          ((LMDocument *)document).opensAtTop = YES;
+      }
       if (error != nil) {
           [self showStatus:error.localizedDescription tone:@"error"];
       }
