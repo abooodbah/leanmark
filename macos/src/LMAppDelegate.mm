@@ -76,6 +76,10 @@ NSMenuItem *MenuItem(NSString *title, SEL action, NSString *keyEquivalent,
         [self parseCommandLine];
         if (self.testScriptPath != nil) {
             _updateTestHook = YES;
+            // After a kill macOS opens the last windows again. A test launch
+            // shows only the document it names.
+            [NSUserDefaults.standardUserDefaults
+                registerDefaults:@{@"ApplePersistenceIgnoreState" : @YES}];
         }
         [self loadUpdateValues];
     }
