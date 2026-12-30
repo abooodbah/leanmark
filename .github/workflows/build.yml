@@ -55,6 +55,11 @@ jobs:
         shell: pwsh
         run: ./tests/Test-UpdateCheck.ps1 -ExePath ./dist/LeanMark.exe
 
+      # The remembered reading positions, with a store of the test's own.
+      - name: Check the reading positions
+        shell: pwsh
+        run: ./tests/Test-Places.ps1 -ExePath ./dist/LeanMark.exe
+
       - name: Install a downloaded package and start it from the shell
         shell: pwsh
         run: ./tests/Test-DownloadedInstall.ps1 -DistPath ./dist

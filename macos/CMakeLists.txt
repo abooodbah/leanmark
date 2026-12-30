@@ -169,6 +169,13 @@ if(BUILD_TESTING)
             --smoke-test
             "${LEANMARK_REPOSITORY_ROOT}/tests/fixtures/long-outline.md")
   set_tests_properties(LeanMarkMacWebKitOutline PROPERTIES TIMEOUT 45)
+  # The remembered reading positions, with a store of the test's own.
+  add_test(
+    NAME LeanMarkMacPlaces
+    COMMAND "${Python3_EXECUTABLE}"
+            "${LEANMARK_REPOSITORY_ROOT}/tests/places_check.py"
+            "$<TARGET_FILE:LeanMark>")
+  set_tests_properties(LeanMarkMacPlaces PROPERTIES TIMEOUT 300)
   # The leanmark command for the Homebrew cask: returns at once and opens
   # the file in LeanMark.
   add_test(
