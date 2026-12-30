@@ -18,8 +18,7 @@ versioning.
   now measured apart from the document, so the document is not laid out again
   for each label. A long document with many diagrams also needs less memory.
 - Every document needs less style work when it opens. The colours of search
-  matches are inherited where the web view supports that, not set on every
-  element.
+  matches are set only on the elements that hold a match, not on every element.
 
 ## [0.13.1] - 2026-12-23
 
