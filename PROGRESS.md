@@ -321,14 +321,15 @@ What made the difference:
 - Mermaid measures each label, and each measurement laid out the whole
   document. Diagrams are now drawn in a contained area and go into the page
   together. Layout time in that file fell from 711 to 392 ms.
-- The two search colours were a style of their own on every element. They
-  are inherited now where the engine supports it. Style time fell from 478
-  to 344 ms. A rule such as `:root[...] .article *::highlight(...)` costs
-  that time even when it does not apply, so the fallback is added by script.
+- The two search colours were a style of their own on every element. Only
+  elements that hold a match have them now, through a class that find sets.
+  Style time fell from 478 to 344 ms.
 - The progress line was written before the outline was read, which forced a
   second layout.
 
-Tried and dropped: adding the search colours only when a search starts. The
-first search in the 1 MiB file took about 150 ms longer.
+Tried and dropped: adding the search colours to every element when a search
+starts (the first search in the 1 MiB file took about 150 ms longer), and
+letting elements inherit them from the article (Chrome 113, in the Android 14
+image, does not, and a rule for each element made its first frame slower).
 
 Launch time did not change. It is the time WebView2 takes to start.

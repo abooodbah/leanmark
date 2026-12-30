@@ -518,17 +518,20 @@ const READ_THEME = `(function () {
     diagramLine: edge ? getComputedStyle(edge).stroke : "",
     colorScheme: rootStyle.colorScheme,
     wordmark: getComputedStyle(document.querySelector(".wordmark")).backgroundColor,
-    // On every element of the article, inherited from the article.
-    highlightShown: Array.from(new Set(Array.from(
-      document.querySelectorAll("#article *"), function (node) {
-        return getComputedStyle(node, "::highlight(leanmark-find)").backgroundColor + " " +
-          getComputedStyle(node, "::highlight(leanmark-find-current)").backgroundColor;
-      }))).join("/"),
-    addedSheets: document.adoptedStyleSheets.length,
+    // On an element with a match, and on one without.
+    highlightShown: ["has-match", ""].map(function (name) {
+      var node = document.createElement("p");
+      node.className = name;
+      document.getElementById("article").appendChild(node);
+      var shown = getComputedStyle(node, "::highlight(leanmark-find)").backgroundColor + " " +
+        getComputedStyle(node, "::highlight(leanmark-find-current)").backgroundColor;
+      node.remove();
+      return shown;
+    }),
     highlightColors: Array.from(document.styleSheets).flatMap(function (sheet) {
       return Array.from(sheet.cssRules);
     }).filter(function (rule) {
-      return /^\\.article::highlight\\(leanmark-find(-current)?\\)/.test(rule.selectorText || "");
+      return /^\\.has-match::highlight\\(leanmark-find(-current)?\\)/.test(rule.selectorText || "");
     }).map(function (rule) { return rule.style.color; })
   };
 }())`;
@@ -2300,32 +2303,8 @@ async function run() {
     }
     await client.send("Page.addScriptToEvaluateOnNewDocument", { source: HOST_STUB });
 
-    // An engine in which text does not inherit the find colours: the page adds
-    // a rule for each element of the article.
-    const each = await client.send("Page.addScriptToEvaluateOnNewDocument", { source: `
-      window.__style = window.getComputedStyle;
-      window.getComputedStyle = function (node, pseudo) {
-        return pseudo && node.tagName === "SPAN"
-          ? { backgroundColor: "rgba(0, 0, 0, 0)" }
-          : window.__style(node, pseudo);
-      };` });
     await client.send("Page.navigate", { url: origin + "/reader.html" });
     await waitFor(client, 'window.__posted && window.__posted.indexOf("ready") >= 0',
-      "the reader to report ready without inherited find colours");
-    const eachRules = await client.evaluate(`document.adoptedStyleSheets.flatMap(function (sheet) {
-      return Array.from(sheet.cssRules);
-    }).map(function (rule) {
-      return rule.selectorText + " " + rule.style.background + " " + rule.style.color;
-    })`);
-    check(JSON.stringify(eachRules) === JSON.stringify([
-      ".article ::highlight(leanmark-find) var(--find) var(--find-text)",
-      ".article ::highlight(leanmark-find-current) var(--find-current) var(--find-text)",
-    ]), "an engine that does not inherit the find colours gets a rule for each element " +
-      JSON.stringify(eachRules));
-    await client.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: each.identifier });
-
-    await client.send("Page.navigate", { url: origin + "/reader.html" });
-    await waitFor(client, 'window.__posted && window.__posted.indexOf("ready") >= 0 && !window.__style',
       "the reader to report ready");
 
     const deliver = (data) => client.evaluate(
@@ -2635,7 +2614,19 @@ async function run() {
     await press(client, "Enter");
     check(await client.evaluate('document.getElementById("findCount").textContent') === "1/3",
       "Enter runs a pending search immediately");
+    const matched = () => client.evaluate(`(function () {
+      var marked = Array.from(document.querySelectorAll(".has-match"));
+      return { count: marked.length, needles: marked.every(function (node) {
+        return node.closest("#article") && /needle/i.test(node.textContent); }),
+        ranges: Array.from(CSS.highlights.get("leanmark-find") || []).every(function (range) {
+          return range.startContainer.parentElement.classList.contains("has-match"); }) };
+    }())`);
+    let marked = await matched();
+    check(marked.count > 0 && marked.count <= 3 && marked.needles && marked.ranges,
+      "exactly the elements that hold a match take the find colours " + JSON.stringify(marked));
     await press(client, "Escape");
+    marked = await matched();
+    check(marked.count === 0, "closing find takes the colours off again " + JSON.stringify(marked));
 
     // Math: KaTeX loads only for a document that has math, as MD4C marks it
     // with <x-equation>. Every document so far had none.
@@ -2801,13 +2792,11 @@ async function run() {
       readings[name].highlightColors.join() === "var(--find-text),var(--find-text)"),
       "find highlights take their text colour from the theme");
     check(Object.values(readings).every((reading) =>
-      reading.highlightShown.split("/").length === 1 &&
-      reading.highlightShown.split(") ").map(parseColor).join() ===
-        [reading.tokens["--find"], reading.tokens["--find-current"]].map(parseColor).join()),
-      "every element of the document shows the find colours of the theme " +
+      reading.highlightShown[0].split(") ").map(parseColor).join() ===
+        [reading.tokens["--find"], reading.tokens["--find-current"]].map(parseColor).join() &&
+      reading.highlightShown[1] !== reading.highlightShown[0]),
+      "an element with a match shows the find colours of the theme, and no other does " +
         JSON.stringify(readings.light.highlightShown));
-    check(Object.values(readings).every((reading) => reading.addedSheets === 0),
-      "an engine that inherits the find colours gets no rule for each element");
     check(["dim", "dusk"].every((name) =>
       parseColor(readings[name].wordmark).join() ===
         parseColor(readings[name].tokens["--text-primary"]).join()),

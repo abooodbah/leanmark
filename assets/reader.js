@@ -830,6 +830,7 @@
   var hostIsMac = false;
   var settingsReturnFocus = null;
   var searchRanges = [];
+  var searchParents = [];
   var currentSearchIndex = -1;
   var toastTimer = 0;
   var mermaidLoader = null;
@@ -1251,9 +1252,9 @@
   }
 
   // What a box in the document has to be multiplied with to be in pixels of
-  // the screen. Chrome before 128 gives the box of a zoomed
-  // element in the element's own pixels, as offsetWidth is; then it is the
-  // zoom. Newer engines give it as on screen.
+  // the screen. Chrome before 128 gives the box of a zoomed element in the
+  // element's own pixels, as offsetWidth is; then it is the zoom. Newer
+  // engines give it as on screen.
   function placeScale() {
     if (zoomLevel === 1 || !supportsCssZoom || !elements.article.offsetWidth) {
       return 1;
@@ -2883,44 +2884,16 @@
     selectTab(tabs[next].id, false);
   }
 
-  // Text inside the article takes the search colours of the article itself.
-  // An engine that does not say so gets a rule for each element. The rule is
-  // not in reader.css: even switched off, the browser would try it on every
-  // element of every document.
-  function setHighlightRules() {
-    if (!window.Highlight || !window.CSS || !CSS.highlights) {
-      return;
-    }
-    // Not in the reader pane: that is still hidden, and hidden text reports
-    // no inherited highlight.
-    var article = document.createElement("div");
-    article.className = "article";
-    var probe = document.createElement("span");
-    article.appendChild(probe);
-    document.body.appendChild(article);
-    var pseudo = "::highlight(leanmark-find)";
-    var own = window.getComputedStyle(article, pseudo).backgroundColor;
-    var inherited = window.getComputedStyle(probe, pseudo).backgroundColor;
-    var plain = window.getComputedStyle(article).backgroundColor;
-    article.remove();
-    if (own && own !== plain && inherited === own) {
-      return;
-    }
-    var sheet = new CSSStyleSheet();
-    sheet.replaceSync(
-      ".article *::highlight(leanmark-find)" +
-      "{background:var(--find);color:var(--find-text)}" +
-      ".article *::highlight(leanmark-find-current)" +
-      "{background:var(--find-current);color:var(--find-text)}");
-    document.adoptedStyleSheets = document.adoptedStyleSheets.concat(sheet);
-  }
-
   function clearSearch() {
     if (window.CSS && CSS.highlights) {
       CSS.highlights.delete("leanmark-find");
       CSS.highlights.delete("leanmark-find-current");
     }
     searchRanges = [];
+    searchParents.forEach(function (parent) {
+      parent.classList.remove("has-match");
+    });
+    searchParents = [];
     currentSearchIndex = -1;
     elements.findCount.textContent = "";
   }
@@ -2952,6 +2925,8 @@
           node.parentElement.closest("svg, script, style, .diagram, .katex-mathml")) {
         continue;
       }
+      // Only these take the search colours in reader.css.
+      searchParents.push(node.parentElement);
       var start = 0;
       while ((start = haystack.indexOf(query, start)) !== -1 &&
              searchRanges.length < 2000) {
@@ -2963,6 +2938,9 @@
       }
     }
 
+    searchParents.forEach(function (parent) {
+      parent.classList.add("has-match");
+    });
     var allMatches = new Highlight();
     searchRanges.forEach(function (range) {
       allMatches.add(range);
@@ -4386,7 +4364,6 @@
   applyZoom(100);
   applyWidth("narrow");
   applyTheme("system", false);
-  setHighlightRules();
   showReadingProgress(readingPercent());
   post("ready");
 }());

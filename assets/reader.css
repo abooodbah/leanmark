@@ -1627,15 +1627,14 @@ button {
   border-left: 4px solid var(--danger-500);
 }
 
-/* The colours are inherited from the article, so the browser does not build
-   two more styles for every element of every document. For an engine that
-   does not inherit them reader.js adds a rule for each element. */
-.article::highlight(leanmark-find) {
+/* reader.js gives this class to the elements that hold a match. Without it
+   the browser builds two more styles for every element of every document. */
+.has-match::highlight(leanmark-find) {
   background: var(--find);
   color: var(--find-text);
 }
 
-.article::highlight(leanmark-find-current) {
+.has-match::highlight(leanmark-find-current) {
   background: var(--find-current);
   color: var(--find-text);
 }
