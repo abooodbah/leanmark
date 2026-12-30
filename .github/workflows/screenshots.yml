@@ -15,6 +15,11 @@ on:
         required: true
         default: false
         type: boolean
+      positions_before:
+        description: Capture only the reading positions, of this full commit ID and of this branch
+        required: false
+        default: ''
+        type: string
       print:
         description: Also print each PNG as base64 in the log, for machines that cannot download artifacts
         required: true
@@ -47,7 +52,27 @@ jobs:
         shell: pwsh
         run: ./scripts/build.ps1 -Configuration Release -Platform x64
 
+      - name: Capture the reading positions, before and after
+        if: ${{ inputs.positions_before != '' }}
+        shell: pwsh
+        env:
+          LEANMARK_BEFORE: ${{ inputs.positions_before }}
+        run: |
+          if ($env:LEANMARK_BEFORE -notmatch '^[0-9a-f]{40}$') { throw 'Not a full commit ID.' }
+          git fetch --depth 1 origin $env:LEANMARK_BEFORE
+          $before = Join-Path $env:RUNNER_TEMP 'before'
+          git worktree add $before $env:LEANMARK_BEFORE
+          & (Join-Path $before 'scripts/build.ps1') -Configuration Release -Platform x64
+          foreach ($build in @(@('before', (Join-Path $before 'dist/LeanMark.exe')), @('after', './dist/LeanMark.exe'))) {
+            ./docs/images/screenshot-source/capture-windows.ps1 -ExePath $build[1] -Positions `
+              -OutputDirectory "./screenshots/$($build[0])" -ScreenWidth 1920 -ScreenHeight 1080
+            Get-ChildItem "./screenshots/$($build[0])" -Filter *.png | ForEach-Object {
+              Move-Item -LiteralPath $_.FullName -Destination "./screenshots/$($build[0])-$($_.Name)"
+            }
+          }
+
       - name: Capture the LeanMark window
+        if: ${{ inputs.positions_before == '' }}
         shell: pwsh
         env:
           LEANMARK_STORE: ${{ inputs.store }}
@@ -62,6 +87,7 @@ jobs:
           ./docs/images/screenshot-source/capture-windows.ps1 @arguments
 
       - name: Draw the social preview
+        if: ${{ inputs.positions_before == '' }}
         shell: pwsh
         run: |
           Copy-Item ./screenshots/leanmark-window.png ./site/assets/leanmark-window.png -Force

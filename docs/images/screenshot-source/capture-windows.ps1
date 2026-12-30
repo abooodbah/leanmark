@@ -5,6 +5,9 @@ param(
     # Also capture the 1920x1080 Microsoft Store screenshots. They need a
     # screen at least that large; see -ScreenWidth and -ScreenHeight.
     [switch]$Store,
+    # Capture only the reading positions, light and dark: a document opened
+    # again after it was left half way, and the setting that forgets them.
+    [switch]$Positions,
     # When set, the primary display is switched to this size first. A GitHub
     # Windows runner starts at 1024x768.
     [int]$ScreenWidth = 0,
@@ -230,16 +233,20 @@ function Invoke-Shot {
         [string]$ScrollTo,
         [int]$ScrollOffset = 0,
         [ValidateSet('None', 'Settings', 'Figure')][string]$Action = 'None',
-        [switch]$Math
+        [switch]$Math,
+        # The reading positions go to this file, not to the user's own.
+        [string]$Places
     )
     Write-Host "== $Name"
     Set-ReaderSettings $Theme
     $port = Get-FreeLoopbackPort
     [Environment]::SetEnvironmentVariable('LEANMARK_TEST_DEVTOOLS_PORT', [string]$port, 'Process')
+    [Environment]::SetEnvironmentVariable('LEANMARK_TEST_PLACES', $(if ($Places) { $Places } else { $null }), 'Process')
     $process = $null
     try {
         $process = Start-LeanMarkProcess -ExePath $ExePath -DocumentPaths $Documents
         [Environment]::SetEnvironmentVariable('LEANMARK_TEST_DEVTOOLS_PORT', $null, 'Process')
+        [Environment]::SetEnvironmentVariable('LEANMARK_TEST_PLACES', $null, 'Process')
         $window = Wait-LeanMarkWindow -Process $process -TimeoutSeconds $TimeoutSeconds
         Set-VisibleWindowSize $window $Width $Height
         $target = Wait-CdpPageTarget -Port $port -Seconds $TimeoutSeconds
@@ -257,6 +264,9 @@ function Invoke-Shot {
             'Settings' {
                 [void](Invoke-Page $socket 'document.getElementById("settingsButton").click(), true')
                 Wait-Page $socket '!document.getElementById("settingsPanel").hidden' 'the settings panel'
+                if ($Places) {
+                    [void](Invoke-Page $socket '(function(){var b=document.getElementById("clearPlaces");if(b){b.scrollIntoView({block:"end"});}return true;})()')
+                }
                 # Leave the panel without a focus ring on its first control.
                 [void](Invoke-Page $socket 'document.activeElement && document.activeElement.blur(), true')
             }
@@ -296,6 +306,21 @@ $architecture = Join-Path $repoRoot 'docs\architecture\cross-platform-port.md'
 
 $saved = Get-ItemProperty -Path $settingsKey -ErrorAction SilentlyContinue
 try {
+    if ($Positions) {
+        $places = Join-Path ([IO.Path]::GetTempPath()) ('leanmark-shots-{0}.txt' -f $PID)
+        foreach ($theme in @('light', 'dark')) {
+            Remove-Item -LiteralPath $places -Force -ErrorAction SilentlyContinue
+            Invoke-Shot -Name "left-$theme.png" -Documents @($architecture) -Theme $theme -Width 1200 -Height 820 `
+                -ScrollTo 'Boundaries' -ScrollOffset -40 -Places $places
+            Invoke-Shot -Name "opened-again-$theme.png" -Documents @($architecture) -Theme $theme -Width 1200 -Height 820 `
+                -Places $places
+            Invoke-Shot -Name "settings-$theme.png" -Documents @($architecture) -Theme $theme -Width 1200 -Height 820 `
+                -Action Settings -Places $places
+        }
+        Remove-Item -LiteralPath $places -Force -ErrorAction SilentlyContinue
+        return
+    }
+
     # Website hero, also the inner image of the social preview.
     Invoke-Shot -Name 'leanmark-window.png' -Documents @($showcase) -Theme light -Width 1226 -Height 853 `
         -ScrollTo 'Diagrams' -ScrollOffset 200
