@@ -1,7 +1,8 @@
 #include "Places.h"
 
 #include <algorithm>
-#include <fstream>
+#include <cstdio>
+#include <memory>
 #include <random>
 #include <system_error>
 
@@ -62,14 +63,28 @@ std::string_view TakeField(std::string_view& text, char separator) {
     return field;
 }
 
+struct CloseFile {
+    void operator()(std::FILE* file) const { std::fclose(file); }
+};
+using File = std::unique_ptr<std::FILE, CloseFile>;
+
+// The C file functions, which link in less code than file streams.
+File OpenFile(const std::filesystem::path& path, bool write) {
+#ifdef _WIN32
+    std::FILE* file = nullptr;
+    return File(_wfopen_s(&file, path.c_str(), write ? L"wb" : L"rb") == 0 ? file : nullptr);
+#else
+    return File(std::fopen(path.c_str(), write ? "wb" : "rb"));
+#endif
+}
+
 std::string ReadStore(const std::filesystem::path& file) {
-    std::ifstream input(file, std::ios::binary);
+    const File input = OpenFile(file, false);
     if (!input) {
         return {};
     }
     std::string text(kMaximumPlacesFileBytes, '\0');
-    input.read(text.data(), static_cast<std::streamsize>(text.size()));
-    text.resize(static_cast<std::size_t>(std::max<std::streamsize>(input.gcount(), 0)));
+    text.resize(std::fread(text.data(), 1, text.size(), input.get()));
     return text;
 }
 
@@ -240,16 +255,16 @@ bool SavePlace(
     const auto temporary = TemporaryPath(file);
     bool written = false;
     {
-        std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
+        File output = OpenFile(temporary, true);
         if (output) {
             std::filesystem::permissions(
                 temporary,
                 std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
                 error);
             const std::string text = store.Serialize();
-            output.write(text.data(), static_cast<std::streamsize>(text.size()));
-            output.close();
-            written = !output.fail();
+            written = std::fwrite(text.data(), 1, text.size(), output.get()) == text.size();
+            // Closing writes what is still held back, and can fail too.
+            written = std::fclose(output.release()) == 0 && written;
         }
     }
     error.clear();
