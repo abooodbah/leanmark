@@ -300,15 +300,15 @@ Files open where they were left; the rules are in
 every round, medians with the lowest and highest. The branch opens each
 document at a remembered place and main at the top.
 
-Run 52728280326, code of 44059d9:
+Run 52736746823, code of 6ba53ca:
 
 | What | Main | Branch | Change |
 | --- | ---: | ---: | ---: |
-| Reader page, 1 MiB file, first frame, 30 opens | 511.7 ms (489.8 to 541.2) | 490.9 ms (460.4 to 521.9) | -4.1% |
-| Same, diagrams, math and code colours done | 2,414.9 ms (2,312.0 to 2,597.8) | 1,949.7 ms (1,870.2 to 2,110.7) | -19.3% |
-| Windows, simple.md, document ready, 30 launches | 573.8 ms (563.1 to 598.3) | 572.6 ms (558.1 to 598.9) | -0.2% |
-| Windows, showcase.md, document ready, 30 launches | 570.8 ms (559.0 to 594.2) | 570.8 ms (557.7 to 597.1) | none |
-| Windows, 8 MiB file, peak private memory, 3 launches | 1,470 MiB | 1,027 MiB | -30% |
+| Reader page, 1 MiB file, first frame, 30 opens | 554.3 ms (521.2 to 603.2) | 523.6 ms (502.3 to 567.0) | -5.5% |
+| Same, diagrams, math and code colours done | 2,547.1 ms (2,470.9 to 2,624.3) | 2,165.3 ms (2,087.2 to 2,202.0) | -15.0% |
+| Windows, simple.md, document ready, 30 launches | 576.0 ms (561.1 to 598.5) | 573.5 ms (567.9 to 602.6) | -0.4% |
+| Windows, showcase.md, document ready, 30 launches | 806.1 ms (740.4 to 888.3) | 805.2 ms (751.0 to 855.6) | -0.1% |
+| Windows, 8 MiB file, peak private memory, 3 launches | 1,475 MiB | 1,014 MiB | -31% |
 | Windows LeanMark.exe | 517,632 bytes | 550,912 bytes | +6.4% |
 
 Noise, the same code on both sides (runs 52713161563 and 52714872401): first
@@ -320,10 +320,10 @@ What made the difference:
 
 - Mermaid measures each label, and each measurement laid out the whole
   document. Diagrams are now drawn in a contained area and go into the page
-  together. Layout time in that file fell from 711 to 392 ms.
+  together. Layout time in that file fell from 675 to 433 ms.
 - The two search colours were a style of their own on every element. Only
   elements that hold a match have them now, through a class that find sets.
-  Style time fell from 478 to 344 ms.
+  Style time fell from 423 to 296 ms.
 - The progress line was written before the outline was read, which forced a
   second layout.
 
