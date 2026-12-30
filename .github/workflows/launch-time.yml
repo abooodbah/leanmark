@@ -32,10 +32,16 @@ permissions:
   contents: read
 
 jobs:
+  # Each part has a runner of its own: after about 55 launches in one session
+  # Windows refuses to start the next (0xC0000142).
   compare:
-    name: Windows x64 launch time
+    name: Windows x64, ${{ matrix.part }}
     runs-on: windows-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [simple, showcase, beside, memory]
 
     steps:
       - name: Check out source
@@ -90,8 +96,10 @@ jobs:
           }
 
       - name: Compare launch time
+        if: matrix.part != 'memory'
         shell: pwsh
         env:
+          LEANMARK_PART: ${{ matrix.part }}
           LEANMARK_RELEASES: ${{ inputs.releases || 'v0.6.0' }}
           LEANMARK_ITERATIONS: ${{ inputs.iterations || '8' }}
         run: |
@@ -104,11 +112,14 @@ jobs:
           $builds += ('branch={0}' -f (Resolve-Path ./dist/LeanMark.exe).Path)
           $iterations = [int]$env:LEANMARK_ITERATIONS
           New-Item -ItemType Directory -Path launch-time -Force | Out-Null
-          foreach ($fixture in @('simple', 'showcase')) {
+          if ($env:LEANMARK_PART -ne 'beside') {
+            $fixture = $env:LEANMARK_PART
             ./tests/Compare-LaunchTime.ps1 -Build $builds -Iterations $iterations `
               -DocumentPath "./tests/fixtures/$fixture.md" `
               -OutputPath "launch-time/$fixture.json" `
               -MarkdownSummaryPath $env:GITHUB_STEP_SUMMARY
+            Get-Content -LiteralPath $env:GITHUB_STEP_SUMMARY | Write-Host
+            exit 0
           }
           # With the oldest build still open and minimized from its own folder.
           $first = ($builds[0] -split '=', 2)[1]
@@ -121,6 +132,7 @@ jobs:
       # repeated to 8 MiB, the file the efficiency review in PROGRESS.md uses.
       # Builds take turns launch by launch after one warm-up round.
       - name: Measure memory with a large document and the size of each build
+        if: matrix.part == 'memory'
         shell: pwsh
         env:
           LEANMARK_RELEASES: ${{ inputs.releases || 'v0.6.0' }}
@@ -198,7 +210,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: launch-time
+          name: launch-time-${{ matrix.part }}
           path: launch-time/
           if-no-files-found: ignore
           retention-days: 30
