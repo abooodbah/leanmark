@@ -16,7 +16,10 @@ versioning.
 
 - Documents with many Mermaid diagrams finish drawing sooner. A diagram is
   now measured apart from the document, so the document is not laid out again
-  for each label.
+  for each label. A long document with many diagrams also needs less memory.
+- Every document needs less style work when it opens. The colours of search
+  matches are inherited where the web view supports that, not set on every
+  element.
 
 ## [0.13.1] - 2026-12-23
 

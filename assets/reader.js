@@ -2870,6 +2870,20 @@
     selectTab(tabs[next].id, false);
   }
 
+  // Whether text inside the article takes the search colours of the article
+  // itself. An engine that cannot say so counts as one that does not.
+  function setHighlightRules() {
+    var probe = document.createElement("span");
+    elements.article.appendChild(probe);
+    var pseudo = "::highlight(leanmark-find)";
+    var own = window.getComputedStyle(elements.article, pseudo).backgroundColor;
+    var inherited = window.getComputedStyle(probe, pseudo).backgroundColor;
+    probe.remove();
+    var plain = window.getComputedStyle(elements.article).backgroundColor;
+    document.documentElement.toggleAttribute("data-highlight-each",
+      !own || own === plain || inherited !== own);
+  }
+
   function clearSearch() {
     if (window.CSS && CSS.highlights) {
       CSS.highlights.delete("leanmark-find");
@@ -4341,6 +4355,7 @@
   applyZoom(100);
   applyWidth("narrow");
   applyTheme("system", false);
+  setHighlightRules();
   showReadingProgress(readingPercent());
   post("ready");
 }());

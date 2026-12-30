@@ -518,10 +518,22 @@ const READ_THEME = `(function () {
     diagramLine: edge ? getComputedStyle(edge).stroke : "",
     colorScheme: rootStyle.colorScheme,
     wordmark: getComputedStyle(document.querySelector(".wordmark")).backgroundColor,
+    // On every element of the article, from the article's own colours or, in an
+    // engine that does not inherit them, from a rule for each element.
+    highlightShown: [false, true].map(function (each) {
+      var before = document.documentElement.hasAttribute("data-highlight-each");
+      document.documentElement.toggleAttribute("data-highlight-each", each || before);
+      var colors = new Set(Array.from(document.querySelectorAll("#article *"), function (node) {
+        return getComputedStyle(node, "::highlight(leanmark-find)").backgroundColor + " " +
+          getComputedStyle(node, "::highlight(leanmark-find-current)").backgroundColor;
+      }));
+      document.documentElement.toggleAttribute("data-highlight-each", before);
+      return Array.from(colors).join("/");
+    }),
     highlightColors: Array.from(document.styleSheets).flatMap(function (sheet) {
       return Array.from(sheet.cssRules);
     }).filter(function (rule) {
-      return /^::highlight\\(leanmark-find(-current)?\\)$/.test(rule.selectorText || "");
+      return /^\\.article::highlight\\(leanmark-find(-current)?\\)/.test(rule.selectorText || "");
     }).map(function (rule) { return rule.style.color; })
   };
 }())`;
@@ -2733,6 +2745,11 @@ async function run() {
     check(Object.keys(readings).every((name) =>
       readings[name].highlightColors.join() === "var(--find-text),var(--find-text)"),
       "find highlights take their text colour from the theme");
+    check(Object.values(readings).every((reading) => reading.highlightShown.every((shown) =>
+      shown.split("/").length === 1 && shown.split(") ").map(parseColor).join() ===
+        [reading.tokens["--find"], reading.tokens["--find-current"]].map(parseColor).join())),
+      "every element of the document shows the find colours of the theme " +
+        JSON.stringify(readings.light.highlightShown));
     check(["dim", "dusk"].every((name) =>
       parseColor(readings[name].wordmark).join() ===
         parseColor(readings[name].tokens["--text-primary"]).join()),
