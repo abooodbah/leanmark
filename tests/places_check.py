@@ -228,13 +228,17 @@ def main() -> int:
         check(seen.get("scroll") == 0, f"a file that became short opens {seen}")
         notes.write_text(markdown(), encoding="utf-8")
 
-        # Two processes at once: each keeps the other's place.
-        apps = [Launch(folder, str(path),
-                       f'scrollToText("Section {section} paragraph 1"); later(100, function () {{ report("left", top()); }});',
-                       store=str(store)) for path, section in ((notes, 12), (other, 30))]
-        for app in apps:
-            app.wait("left")
-        time.sleep(1.2)
+        # Two processes at once: each keeps the other's place. The second
+        # starts once the first has scrolled: a window it covers gets no
+        # frames on macOS, so nothing would scroll there.
+        apps = []
+        for path, section in ((notes, 12), (other, 30)):
+            apps.append(Launch(
+                folder, str(path),
+                f'scrollToText("Section {section} paragraph 1"); later(100, function () {{ report("left", top()); }});',
+                store=str(store)))
+            apps[-1].wait("left")
+            time.sleep(1.2)
         for app in apps:
             app.kill()
         seen = [opened(notes), opened(other)]
