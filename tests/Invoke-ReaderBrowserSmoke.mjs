@@ -2287,7 +2287,7 @@ async function run() {
       var f = figure.getBoundingClientRect();
       return {
         diagramWorkspaces: document.querySelectorAll(".diagram-workspace").length,
-      diagramFrames: article.querySelectorAll(".figure-frame-diagram[data-expandable]").length,
+        diagramFrames: article.querySelectorAll(".figure-frame-diagram[data-expandable]").length,
         imageFrames: article.querySelectorAll(".figure-frame-image").length,
         expandableImages: article.querySelectorAll(".figure-frame-image[data-expandable]").length,
         visibleButtons: Array.from(article.querySelectorAll(".expand-figure")).filter(function (node) {

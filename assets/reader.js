@@ -1181,6 +1181,13 @@
   // writes there itself (typeset math, diagrams, messages) is left out, so the
   // answer is the same before and after, and in every language.
   function placeText(node) {
+    // Plain text, alone or before a heading's own copy button, is most of a
+    // document, and needs no walk through the node.
+    var first = node.firstChild;
+    if (first && first.nodeType === Node.TEXT_NODE && (!first.nextSibling ||
+        (first.nextSibling === node.lastChild && node.lastChild.tagName === "BUTTON"))) {
+      return first.data.slice(0, placeTextLimit).replace(/\s+/g, " ").trim();
+    }
     var diagram = node.querySelector(".diagram");
     if (diagram) {
       return (diagram._leanmarkSource || "").slice(0, placeTextLimit);
@@ -2597,8 +2604,7 @@
       } else {
         window.scrollTo(0, 0);
       }
-      updateReadingProgress();
-      updateOutlineCurrent();
+      updateReadingMarks();
     });
 
     if (data.hasMermaid) {
@@ -2608,8 +2614,7 @@
         } else if (keepPosition && !place) {
           scrollToRatio(ratio);
         }
-        updateReadingProgress();
-        updateOutlineCurrent();
+        updateReadingMarks();
       });
     }
   }
@@ -2942,13 +2947,25 @@
     }, tone === "warning" || tone === "error" ? 8000 : 5000);
   }
 
-  function updateReadingProgress() {
+  function readingPercent() {
     var available = document.documentElement.scrollHeight - window.innerHeight;
-    var percent = available <= 0
+    return available <= 0
       ? 100
       : Math.max(0, Math.min(100, window.scrollY / available * 100));
+  }
+
+  function showReadingProgress(percent) {
     elements.progress.style.width = percent.toFixed(2) + "%";
     elements.progress.setAttribute("aria-valuenow", String(Math.round(percent)));
+  }
+
+  // The progress line and the outline's current entry. The progress is read
+  // before either is written: written first, it made the browser lay the page
+  // out again for the outline.
+  function updateReadingMarks() {
+    var percent = readingPercent();
+    updateOutlineCurrent();
+    showReadingProgress(percent);
   }
 
   // The current section, as in LeanDoc's outline: the last heading at or
@@ -4162,8 +4179,7 @@
       progressFrame = requestAnimationFrame(function () {
         progressFrame = 0;
         checkHeldPlace();
-        updateReadingProgress();
-        updateOutlineCurrent();
+        updateReadingMarks();
       });
     }
   }
@@ -4283,6 +4299,6 @@
   applyZoom(100);
   applyWidth("narrow");
   applyTheme("system", false);
-  updateReadingProgress();
+  showReadingProgress(readingPercent());
   post("ready");
 }());
