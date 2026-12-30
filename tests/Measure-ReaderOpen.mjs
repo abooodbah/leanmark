@@ -8,8 +8,12 @@
 // Usage: node tests/Measure-ReaderOpen.mjs
 //          --build <label>=<staged assets dir> [--build ...]
 //          --document <label>=<message.json> [--document ...]
-//          [--rounds 10] [--throttle 1] [--place <v1;...>] [--browser <exe>]
+//          [--rounds 10] [--throttle 1] [--place <v1;...>|middle] [--browser <exe>]
 //          [--output <report.json>] [--summary <report.md>]
+//
+// With --place middle, the last build first opens each document, scrolls to
+// its middle and says what it would save; every sample then opens with that
+// remembered place. A build that knows no places ignores it.
 //
 // A message file holds the "html", "hasMermaid" and "sourceBytes" fields a
 // native host sends, as tests/RenderMessage.cpp writes them.
@@ -229,7 +233,7 @@ const OPEN = (label, place) => `(async function () {
   return true;
 }())`;
 
-async function sample(browser, port, build, document, throttle, place) {
+async function sample(browser, port, build, document, throttle, place, record = false) {
   const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" });
   const page = await Cdp.connect(browser.endpoint.replace(/\/browser\/.*$/, "/page/" + targetId));
   try {
@@ -243,7 +247,7 @@ async function sample(browser, port, build, document, throttle, place) {
     }
     await page.send("Page.addScriptToEvaluateOnNewDocument", {
       source: "window.chrome = window.chrome || {}; window.chrome.webview = " +
-        "{ postMessage: function () {}, addEventListener: function () {} };",
+        "{ postMessage: function (text) { (window.__posts = window.__posts || []).push(text); }, addEventListener: function () {} };",
     });
     await page.send("Page.navigate", { url: `http://${build.host}:${port}/reader.html` });
     for (let waited = 0; ; waited += 1) {
@@ -264,6 +268,13 @@ async function sample(browser, port, build, document, throttle, place) {
     const after = await page.metrics();
     const position = await page.evaluate("Math.round(window.scrollY)");
     await page.send("HeapProfiler.collectGarbage");
+    if (record) {
+      await page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight / 2)");
+      await delay(1500);
+      const saved = await page.evaluate("(window.__posts || []).filter(function (text) " +
+        "{ return String(text).startsWith('place|'); }).pop() || ''");
+      return saved.split("|")[2] || "";
+    }
     const settled = await page.metrics();
     const span = (name) => after[name] - before[name];
     return {
@@ -331,11 +342,20 @@ async function main() {
     const endpoint = "ws://127.0.0.1:" + lines[0] + lines[1];
     const browser = await Cdp.connect(endpoint);
     browser.endpoint = endpoint;
+    const placeIn = {};
+    for (const document of documents) {
+      placeIn[document.label] = place !== "middle" ? place
+        : await sample(browser, server.address().port, builds[builds.length - 1], document, 1, "", true);
+      if (place === "middle" && !placeIn[document.label]) {
+        throw new Error("The last build saved no place for " + document.label);
+      }
+    }
     for (let round = 0; round <= rounds; round += 1) {
       const order = round % 2 ? builds.slice().reverse() : builds;
       for (const document of documents) {
         for (const build of order) {
-          const result = await sample(browser, server.address().port, build, document, throttle, place);
+          const result = await sample(browser, server.address().port, build, document, throttle,
+            placeIn[document.label]);
           // Round 0 warms the browser up and is not counted.
           if (round > 0) {
             samples.push({ round, ...result });

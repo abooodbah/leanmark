@@ -27,6 +27,11 @@ on:
         required: true
         default: '20'
         type: string
+      remembered_place:
+        description: Open the documents at a remembered reading position
+        required: true
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -101,6 +106,7 @@ jobs:
           LEANMARK_PART: ${{ matrix.part }}
           LEANMARK_RELEASES: ${{ inputs.releases || 'v0.6.0' }}
           LEANMARK_ITERATIONS: ${{ inputs.iterations || '8' }}
+          LEANMARK_PLACE: ${{ inputs.remembered_place }}
         run: |
           $builds = @()
           foreach ($tag in ($env:LEANMARK_RELEASES -split '\s+' | Where-Object { $_ })) {
@@ -116,6 +122,7 @@ jobs:
             ./tests/Compare-LaunchTime.ps1 -Build $builds -Iterations $iterations `
               -DocumentPath "./tests/fixtures/$fixture.md" `
               -OutputPath "launch-time/$fixture.json" `
+              -RememberedPlace:($env:LEANMARK_PLACE -eq 'true') `
               -MarkdownSummaryPath $env:GITHUB_STEP_SUMMARY
             Get-Content -LiteralPath $env:GITHUB_STEP_SUMMARY | Write-Host
             exit 0
@@ -270,12 +277,13 @@ jobs:
         env:
           LEANMARK_RELEASES: ${{ inputs.releases || 'v0.6.0' }}
           LEANMARK_ROUNDS: ${{ inputs.reader_rounds || '20' }}
+          LEANMARK_PLACE: ${{ inputs.remembered_place }}
         run: |
           builds=()
           for ref in $LEANMARK_RELEASES; do builds+=(--build "${ref:0:7}=$RUNNER_TEMP/assets-$ref"); done
           node tests/Measure-ReaderOpen.mjs "${builds[@]}" --build "branch=$RUNNER_TEMP/assets-branch" \
             --document "large=$RUNNER_TEMP/large.json" --document "showcase=$RUNNER_TEMP/showcase.json" \
-            --rounds "$LEANMARK_ROUNDS" --output reader-time/reader.json --summary "$GITHUB_STEP_SUMMARY"
+            --rounds "$LEANMARK_ROUNDS" $([ "$LEANMARK_PLACE" = true ] && echo --place middle) --output reader-time/reader.json --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Upload measurements
         if: always()
