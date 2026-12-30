@@ -867,6 +867,7 @@
   var placeKey = "";
   var knownPlace = "";
   var placeMoved = false;
+  var forgottenAt = null;
   var placeTimer = 0;
   var placeIndex = null;
   var heldPlace = null;
@@ -1326,20 +1327,52 @@
     return null;
   }
 
+  // The saved block, when it still has its number, its section's name, its
+  // number in that section and its text: a file that did not change, which is
+  // most of them. It needs no list of all sections.
+  function placeUnmoved(match, unit, hash) {
+    var block = elements.article.children[Number(match[7])];
+    if (!block) {
+      return null;
+    }
+    var node = unit > 0 ? block.querySelectorAll(placeUnits)[unit - 1] : block;
+    if (!node || placeTextHash(node) !== hash) {
+      return null;
+    }
+    var above = [];
+    var level = 7;
+    var steps = 0;
+    var start = -1;
+    for (var item = block; item && level > 1; item = item.previousElementSibling) {
+      if (/^H[1-6]$/.test(item.tagName) && Number(item.tagName.charAt(1)) < level) {
+        level = Number(item.tagName.charAt(1));
+        above[level - 1] = placeText(item);
+        start = start < 0 ? steps : start;
+      }
+      steps += 1;
+    }
+    var name = start < 0 ? "0" : textHash(above.join("\n"));
+    return name === match[1] && (start < 0 ? steps - 1 : start) === Number(match[3]) ? node : null;
+  }
+
   // Finds a saved place in the document on screen, which may have been edited
   // since: the same text in the same section, else the same text anywhere
   // when the section is gone, else the same block of the section, else the
   // same block of the document. Null for a place that does not parse.
   function resolvePlace(place) {
     var match = typeof place === "string" && place.length <= 200 ? placePattern.exec(place) : null;
-    var index = placeSections();
-    var blocks = index.blocks;
-    if (!match || !blocks.length) {
+    if (!match || !elements.article.children.length) {
       return null;
     }
     var hash = match[6];
     var unit = Number(match[4]);
     var offset = Math.min(1, Number(match[5]) / 1000);
+    var unmoved = placeUnmoved(match, unit, hash);
+    if (unmoved) {
+      return { node: unmoved, offset: offset };
+    }
+    var index = placeSections();
+    var blocks = index.blocks;
     var sections = index.sections.filter(function (section) {
       return section.name === match[1];
     });
@@ -1419,6 +1452,13 @@
     if (!placeKey || heldPlace) {
       return;
     }
+    // Layout moves the page a little by itself. After the places were
+    // forgotten that is not a reason to save one again.
+    if (forgottenAt !== null &&
+        Math.abs(window.scrollY - forgottenAt) < window.innerHeight / 4) {
+      return;
+    }
+    forgottenAt = null;
     placeMoved = true;
     window.clearTimeout(placeTimer);
     placeTimer = window.setTimeout(savePlace, 300);
@@ -1446,6 +1486,7 @@
     placeTimer = 0;
     placeMoved = false;
     knownPlace = "";
+    forgottenAt = window.scrollY;
     post("places-clear");
   }
 
@@ -2561,6 +2602,7 @@
     releasePlace();
     placeIndex = null;
     placeMoved = false;
+    forgottenAt = null;
     placeKey = typeof data.placeKey === "string" && /^[0-9a-f]{16}$/.test(data.placeKey)
       ? data.placeKey
       : "";

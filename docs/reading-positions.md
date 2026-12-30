@@ -86,7 +86,8 @@ section, and a place past the end becomes the end.
 ## Removing the places
 
 "Forget all reading positions" in the settings panel removes the store. The
-open documents save nothing until they are scrolled again. Deleting the file
+open documents save nothing until they are scrolled on, by a quarter of a
+window or more. Deleting the file
 by hand does the same.
 
 The Windows uninstaller removes the store with the settings. The Store build

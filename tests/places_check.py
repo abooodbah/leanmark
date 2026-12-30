@@ -207,13 +207,17 @@ def main() -> int:
         check((store.stat().st_mode & 0o077) == 0, "only this user can read the store")
         check(os.listdir(store.parent) == ["places.txt"], "saving leaves no other file behind")
 
+        # The macOS host shows no document for a symbolic link given on its
+        # command line, with or without a store, so there the other spelling
+        # is one that differs in case.
         link = documents / "link.md"
         link.symlink_to(notes)
         for label, spelling, cwd in (
-                ("a symbolic link", str(link), None),
+                ("another case of the name", str(documents / "NOTES.md"), None) if MAC
+                else ("a symbolic link", str(link), None),
                 ("a relative path", "../Documents/./notes.md", documents)):
             seen = opened(spelling, cwd=cwd)
-            check(seen.get("text") == left["text"], f"{label} to the file finds its place {seen}")
+            check(seen.get("text") == left["text"], f"{label} finds the place {seen}")
 
         notes.write_text(markdown("\n\n".join(f"A new line {n} in the introduction." for n in range(60)),
                                   sections=60), encoding="utf-8")

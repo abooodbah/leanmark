@@ -1901,6 +1901,7 @@ async function checkPlaces(client, origin) {
   check(/^Week (2|3|4)|^(Added|Fixed)/.test(after.text),
     "after the reader scrolls, the remembered place lets go " + JSON.stringify(after));
   await viewport(1120, 780);
+  await settle();
 
   // Settings: one button forgets every place.
   await clear();
@@ -1921,6 +1922,12 @@ async function checkPlaces(client, origin) {
   const cleared = await client.evaluate("window.__posted.slice()");
   check(JSON.stringify(cleared.filter((message) => /^place/.test(message))) === '["places-clear"]',
     "the button asks the host to forget, and nothing is saved again " + JSON.stringify(cleared));
+  await client.evaluate('window.scrollBy({ top: 60, behavior: "instant" }), true');
+  await delay(900);
+  check(!(await places()).length, "a small move by the layout does not save a place again");
+  await scrollTo("Week 8 Added paragraph 1");
+  await delay(900);
+  check((await places()).length === 1, "scrolling on after that saves the place again");
   await deliver({ type: "placesCleared" });
   check(await client.evaluate('document.getElementById("statusToast").textContent') ===
     "LeanMark forgot all reading positions.", "the page says that the positions are forgotten");
