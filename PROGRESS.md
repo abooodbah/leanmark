@@ -291,3 +291,44 @@ the reader browser test has 194 checks (137 before); macOS CTest 4 tests
 
 Test counts on main at the start: `ctest` 7 of 7 on Linux; the reader browser test has
 137 checks; the core tests run 8 groups with 82 `Expect` calls.
+
+## Reading positions and open time (after 0.13.1)
+
+Files open where they were left; the rules are in
+`docs/reading-positions.md`. The open-time work came with it. Main is
+3366b23. All numbers are from CI, both builds in one job, the order flipped
+every round, medians with the lowest and highest. The branch opens each
+document at a remembered place and main at the top.
+
+Run 52728280326, code of 44059d9:
+
+| What | Main | Branch | Change |
+| --- | ---: | ---: | ---: |
+| Reader page, 1 MiB file, first frame, 30 opens | 511.7 ms (489.8 to 541.2) | 490.9 ms (460.4 to 521.9) | -4.1% |
+| Same, diagrams, math and code colours done | 2,414.9 ms (2,312.0 to 2,597.8) | 1,949.7 ms (1,870.2 to 2,110.7) | -19.3% |
+| Windows, simple.md, document ready, 30 launches | 573.8 ms (563.1 to 598.3) | 572.6 ms (558.1 to 598.9) | -0.2% |
+| Windows, showcase.md, document ready, 30 launches | 570.8 ms (559.0 to 594.2) | 570.8 ms (557.7 to 597.1) | none |
+| Windows, 8 MiB file, peak private memory, 3 launches | 1,470 MiB | 1,027 MiB | -30% |
+| Windows LeanMark.exe | 517,632 bytes | 550,912 bytes | +6.4% |
+
+Noise, the same code on both sides (runs 52713161563 and 52714872401): first
+frame 421.9 and 422.5 ms, 617.5 and 616.3 ms; done 1,955.9 and 1,946.4 ms,
+2,897.7 and 2,877.6 ms; showcase.md on Windows 576.4 and 578.8 ms. Runners
+differ, so compare numbers only within a run.
+
+What made the difference:
+
+- Mermaid measures each label, and each measurement laid out the whole
+  document. Diagrams are now drawn in a contained area and go into the page
+  together. Layout time in that file fell from 711 to 392 ms.
+- The two search colours were a style of their own on every element. They
+  are inherited now where the engine supports it. Style time fell from 478
+  to 344 ms. A rule such as `:root[...] .article *::highlight(...)` costs
+  that time even when it does not apply, so the fallback is added by script.
+- The progress line was written before the outline was read, which forced a
+  second layout.
+
+Tried and dropped: adding the search colours only when a search starts. The
+first search in the 1 MiB file took about 150 ms longer.
+
+Launch time did not change. It is the time WebView2 takes to start.
