@@ -16,7 +16,8 @@ param(
 
 # Times each launch to a rendered document, not just to a visible window, and
 # splits it into WebView2 start-up and the reader's own work. Builds take turns
-# launch by launch so drift on the machine affects them equally.
+# launch by launch, and the order flips every round, so neither drift on the
+# machine nor going first or last favours a build.
 #
 # Each launch gets an ephemeral loopback DevTools port through
 # LEANMARK_TEST_DEVTOOLS_PORT. That costs every build the same small amount;
@@ -160,7 +161,9 @@ function Get-Median {
 
 $samples = [System.Collections.Generic.List[object]]::new()
 for ($round = 1 - $WarmupIterations; $round -le $Iterations; $round += 1) {
-    foreach ($target in $builds) {
+    $order = @($builds)
+    if ($round % 2) { [array]::Reverse($order) }
+    foreach ($target in $order) {
         $sample = Measure-Launch -Target $target
         $kind = if ($round -le 0) { 'warm-up' } else { "launch $round" }
         Write-TestNote ('{0,-8} {1,-9} window {2,7:N1} ms  ready {3,7:N1} ms' -f
@@ -177,6 +180,9 @@ $summary = foreach ($target in $builds) {
     foreach ($metric in $metrics) {
         $row[$metric] = [Math]::Round((Get-Median ([double[]]@($own | ForEach-Object { $_.$metric }))), 1)
     }
+    $ready = $own | Measure-Object -Property DocumentReadyMs -Minimum -Maximum
+    $row['DocumentReadyLowMs'] = $ready.Minimum
+    $row['DocumentReadyHighMs'] = $ready.Maximum
     [pscustomobject]$row
 }
 
@@ -205,12 +211,13 @@ if ($MarkdownSummaryPath) {
     $lines.Add(('### {0}: median of {1} launches, {2}' -f $Scenario, $Iterations,
         (($documents | ForEach-Object { Split-Path -Leaf $_ }) -join ', ')))
     $lines.Add('')
-    $lines.Add('| Build | Window visible | Host + WebView2 | Page loaded | Page to ready | Mermaid load | Document ready |')
-    $lines.Add('| --- | ---: | ---: | ---: | ---: | ---: | ---: |')
+    $lines.Add('| Build | Window visible | Host + WebView2 | Page loaded | Page to ready | Mermaid load | Document ready | Range |')
+    $lines.Add('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |')
     foreach ($row in $summary) {
-        $lines.Add(('| {0} | {1} ms | {2} ms | {3} ms | {4} ms | {5} ms | **{6} ms** |' -f
+        $lines.Add(('| {0} | {1} ms | {2} ms | {3} ms | {4} ms | {5} ms | **{6} ms** | {7} to {8} |' -f
             $row.Build, $row.WindowVisibleMs, $row.HostAndWebViewMs, $row.PageLoadedMs,
-            $row.PageToReadyMs, $row.MermaidLoadMs, $row.DocumentReadyMs))
+            $row.PageToReadyMs, $row.MermaidLoadMs, $row.DocumentReadyMs,
+            $row.DocumentReadyLowMs, $row.DocumentReadyHighMs))
     }
     $lines.Add('')
     Add-Content -LiteralPath $MarkdownSummaryPath -Value $lines -Encoding UTF8
