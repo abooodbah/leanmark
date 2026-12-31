@@ -49,6 +49,8 @@ LeanMark is free and open source under the MIT License. The source code, release
 
 ## Search terms (7)
 
+The Store page takes its terms from `store/listing-text.json`, sent by the "Store page text" workflow. The file holds Japanese and Chinese. The English list below is the first version.
+
 - markdown
 - markdown viewer
 - mermaid

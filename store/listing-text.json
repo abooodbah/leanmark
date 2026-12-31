@@ -1,0 +1,31 @@
+{
+  "searchTerms": {
+    "ja-jp": [
+      "markdown ビューアー",
+      "マークダウン ビューア",
+      "マークダウン リーダー",
+      "md ファイルを開く",
+      "markdown 表示",
+      "mermaid 表示",
+      "readme 表示"
+    ],
+    "zh-hans": [
+      "markdown 查看器",
+      "markdown 阅读器",
+      "md 文件查看器",
+      "打开 md 文件",
+      "markdown 预览",
+      "mermaid 查看器",
+      "readme 查看器"
+    ],
+    "zh-hant": [
+      "markdown 檢視器",
+      "markdown 閱讀器",
+      "md 檔案檢視器",
+      "開啟 md 檔案",
+      "markdown 預覽",
+      "mermaid 檢視器",
+      "readme 檢視器"
+    ]
+  }
+}
