@@ -397,6 +397,13 @@ a:hover {
   margin-top: var(--space-8);
 }
 
+.press-line {
+  margin: 0.5rem 0 0;
+  font-size: 0.8125rem;
+}
+.press-line a {
+  color: var(--link);
+}
 .star-line {
   margin: var(--space-3) 0 0;
   font-size: 0.875rem;

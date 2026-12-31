@@ -12,6 +12,8 @@ Mermaid diagrams and math formulas render offline too. LeanMark uses the system 
 
 <a href="https://apps.microsoft.com/detail/9MSS4WKJ22ZV"><img src="site/assets/microsoft-store-badge.svg" width="201" height="55" alt="Download LeanMark from the Microsoft Store"></a> <a href="https://alternativeto.net/software/leanmark/about/?utm_source=badge&utm_medium=referral"><img src="site/assets/alternativeto-badge.svg" width="171" height="55" alt="LeanMark is listed on AlternativeTo"></a>
 
+Reviewed by [Softonic](https://en.softonic.com/downloads/free-markdown-editor-for-windows#leanmark) · Listed in [awesome-mac](https://github.com/jaywcjlove/awesome-mac), [open-source-mac-os-apps](https://github.com/serhii-londar/open-source-mac-os-apps) and [awesome-linux-apps](https://github.com/cuongtk8/awesome-linux-apps)
+
 ![Claude Code in a terminal writing PLAN.md on the left, and LeanMark reloading the file on the right](docs/images/leanmark-live-update.gif)
 
 *Claude Code writes PLAN.md on the left and ticks each box as it finishes a step. LeanMark reloads the file on the right. Pauses are shortened. The edits play at the speed they happened.*
