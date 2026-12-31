@@ -80,4 +80,5 @@ jobs:
           git tag -a "$tag" -m "LeanMark $tag"
           git push origin "refs/tags/$tag"
           gh workflow run build.yml --ref "$tag"
+          gh workflow run store-msix.yml --ref "$tag" -f tag="$tag" -f store=publish
           echo "Tagged $(git rev-parse --short HEAD) as $tag and started the release build."
